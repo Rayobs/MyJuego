@@ -18,3 +18,5 @@ while running:
 
 pygame.quit()
 sys.exit()
+
+##Diego es puto
