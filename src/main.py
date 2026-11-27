@@ -42,7 +42,7 @@ class Juego:
             (self.pantalla_ancho, self.pantalla_alto)
         )
 
-        pygame.display.set_caption("Team Street Tactics")
+        pygame.display.set_caption("South Street Tactics")
 
         self.salir = False
         self.activo = False
