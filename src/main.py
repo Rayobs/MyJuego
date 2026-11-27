@@ -131,7 +131,7 @@ class Juego:
         pass
 
     def _dibujar_inicio(self):
-        titulo = self.fuente_titulo.render("Team Street Tactics", True, (25, 45, 65))
+        titulo = self.fuente_titulo.render("South Street Tactics", True, (25, 45, 65))
         aviso = self.fuente_aviso.render(
             "Pulsa cualquier tecla para empezar",
             True,
