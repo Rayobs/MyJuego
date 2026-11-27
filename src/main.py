@@ -1,6 +1,8 @@
 import sys
 import pygame
 
+from Personaje import Personaje
+
 
 class Boton:
     def __init__(self, ventana, texto, centro_x, centro_y, ancho=240, alto=55):
@@ -56,7 +58,11 @@ class Juego:
 
         # Equipo de ejemplo
         self.equipos = [
-            ["Personaje 1", "Personaje 2", "Personaje 3"]
+            [
+                Personaje("Personaje 1"),
+                Personaje("Personaje 2"),
+                Personaje("Personaje 3"),
+            ]
         ]
         self.indice_equipo = 0
         self.equipo_actual = self.equipos[self.indice_equipo]
@@ -153,7 +159,9 @@ class Juego:
     def _dibujar_menu(self):
         titulo = self.fuente_titulo.render("MENÚ", True, (25, 45, 65))
         subtitulo = self.fuente_texto.render(
-            f"Equipo: {', '.join(self.equipo_actual)}", True, (50, 50, 50)
+            f"Equipo: {', '.join(p.nombre for p in self.equipo_actual)}",
+            True,
+            (50, 50, 50),
         )
         self.ventana.blit(
             titulo,
@@ -173,7 +181,9 @@ class Juego:
     def _dibujar_crear_equipo(self):
         titulo = self.fuente_titulo.render("CREAR EQUIPO", True, (25, 45, 65))
         equipo_txt = self.fuente_aviso.render(
-            f"Equipo actual: {', '.join(self.equipo_actual)}", True, (30, 30, 30)
+            f"Equipo actual: {', '.join(p.nombre for p in self.equipo_actual)}",
+            True,
+            (30, 30, 30),
         )
         self.ventana.blit(
             titulo,
@@ -192,7 +202,7 @@ class Juego:
 
     def _dibujar_jugando(self):
         texto = self.fuente_aviso.render(
-            f"¡Jugando! Equipo: {', '.join(self.equipo_actual)} (ESC para volver al menú)",
+            f"¡Jugando! Equipo: {', '.join(p.nombre for p in self.equipo_actual)} (ESC para volver al menú)",
             True,
             (25, 45, 65),
         )
