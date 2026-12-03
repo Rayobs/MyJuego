@@ -1,7 +1,7 @@
 import sys
 import pygame
 
-from CatalogoEscenarios import ESCENARIOS, crear_escenario, crear_escenarios
+from CatalogoEscenarios import ESCENARIOS, crear_escenarios
 from CatalogoPersonajes import (
     CATEGORIAS,
     PERSONAJES,
@@ -9,6 +9,9 @@ from CatalogoPersonajes import (
     personajes_por_categoria,
 )
 from Equipo import Equipo
+from FinPartida import FinPartida
+from GestorCombate import GestorCombate
+from InicioPartida import InicioPartida
 
 
 COLORES_CATEGORIA = {
@@ -21,22 +24,25 @@ COLORES_CATEGORIA = {
 COLORES_OBSTACULO = {
     "roca": (105, 105, 105),
     "muro": (75, 75, 85),
+    "rio": (55, 130, 200),
+    "hueco": (35, 35, 45),
     "caja": (150, 110, 70),
     "barril": (170, 90, 50),
     "escombro": (120, 100, 80),
+    "trampa": (185, 140, 40),
 }
 
 
 class Boton:
-    def __init__(self, ventana, texto, centro_x, centro_y, ancho=240, alto=55):
+    def __init__(self, ventana, texto, centro_x, centro_y, ancho=240, alto=55, color_normal=(40, 140, 90)):
         self.ventana = ventana
         self.texto = texto
         self.rect = pygame.Rect(0, 0, ancho, alto)
         self.rect.center = (centro_x, centro_y)
-        self.color_normal = (40, 140, 90)
-        self.color_hover = (60, 175, 115)
+        self.color_normal = color_normal
+        self.color_hover = tuple(min(255, c + 25) for c in color_normal)
         self.color_texto = (255, 255, 255)
-        self.fuente = pygame.font.SysFont(None, 36)
+        self.fuente = pygame.font.SysFont(None, 28)
 
     def pulsado(self, pos):
         return self.rect.collidepoint(pos)
@@ -59,14 +65,12 @@ class Juego:
         pygame.init()
         pygame.mixer.init()
 
-        # Pantalla
         info = pygame.display.Info()
         self.pantalla_ancho = info.current_w - 50
-        self.pantalla_alto = info.current_h - 250
+        self.pantalla_alto = info.current_h - 180
         self.ventana = pygame.display.set_mode(
             (self.pantalla_ancho, self.pantalla_alto)
         )
-
         pygame.display.set_caption("South Street Tactics")
 
         self.salir = False
@@ -74,14 +78,12 @@ class Juego:
         self.estado = "inicio"
         self.clock = pygame.time.Clock()
 
-        # Fuentes
-        self.fuente_titulo = pygame.font.SysFont(None, 64)
-        self.fuente_aviso = pygame.font.SysFont(None, 36)
-        self.fuente_texto = pygame.font.SysFont(None, 30)
-        self.fuente_pequena = pygame.font.SysFont(None, 22)
+        self.fuente_titulo = pygame.font.SysFont(None, 58)
+        self.fuente_aviso = pygame.font.SysFont(None, 32)
+        self.fuente_texto = pygame.font.SysFont(None, 26)
+        self.fuente_pequena = pygame.font.SysFont(None, 21)
         self.fuente_mini = pygame.font.SysFont(None, 16)
 
-        # Catálogos
         self.categorias = personajes_por_categoria()
         self.max_equipo = 3
         self.seleccionados = ["Dragón", "Sacerdote", "Arquero"]
@@ -92,11 +94,16 @@ class Juego:
         self.escenario = None
         self._actualizar_equipo()
 
-        # Distribución de las tarjetas
+        self.inicio_partida = InicioPartida()
+        self.fin_partida = None
+        self.gestor_combate = None
+        self.temporizador_ia = 0.0
+        self.rects_casillas = {}
+        self.rects_movimientos = []
+
         self.rects_escenarios = self._crear_rects_escenarios()
         self.rects_personajes = self._crear_rects_personajes()
 
-        # Botones
         centro_x = self.pantalla_ancho // 2
         centro_y = self.pantalla_alto // 2
         self.boton_escoger_escenario = Boton(
@@ -117,6 +124,25 @@ class Juego:
             alto=45,
         )
 
+        self.boton_cancelar_mov = Boton(
+            self.ventana,
+            "Cancelar movimiento",
+            self.pantalla_ancho - 155,
+            self.pantalla_alto - 110,
+            ancho=240,
+            alto=40,
+            color_normal=(180, 90, 40),
+        )
+        self.boton_pasar_ataque = Boton(
+            self.ventana,
+            "No atacar / Pasar",
+            self.pantalla_ancho - 155,
+            self.pantalla_alto - 60,
+            ancho=240,
+            alto=40,
+            color_normal=(90, 105, 120),
+        )
+
     def arrancarJuego(self):
         while not self.salir:
             dt = self.clock.tick(60) / 1000
@@ -132,7 +158,7 @@ class Juego:
             if event.type == pygame.QUIT:
                 self.salir = True
 
-            elif event.type == pygame.MOUSEBUTTONDOWN:
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 pos = pygame.mouse.get_pos()
 
                 if self.estado == "inicio":
@@ -165,18 +191,47 @@ class Juego:
                         self.mensaje = ""
                         self.estado = "menu"
 
+                elif self.estado == "colocacion":
+                    self._gestionar_clic_colocacion(pos)
+
+                elif self.estado == "jugando":
+                    self._gestionar_clic_combate(pos)
+
+                elif self.estado == "fin_partida":
+                    if self.boton_volver.pulsado(pos):
+                        self.activo = False
+                        self.estado = "menu"
+
             elif event.type == pygame.KEYDOWN:
                 if self.estado == "inicio":
                     self.estado = "menu"
                 elif event.key == pygame.K_ESCAPE:
-                    if self.estado in ("jugando", "escoger_escenario", "escoger_equipo"):
+                    if self.estado in (
+                        "jugando",
+                        "colocacion",
+                        "fin_partida",
+                        "escoger_escenario",
+                        "escoger_equipo",
+                    ):
                         self.activo = False
                         self.mensaje = ""
                         self.estado = "menu"
 
     def actualizaciones(self, dt):
-        # Aquí irá la lógica del juego cuando esté activo
-        pass
+        if self.estado != "jugando" or self.gestor_combate is None:
+            return
+
+        if self.fin_partida is not None and self.fin_partida.partida_terminada:
+            self.estado = "fin_partida"
+            return
+
+        if not self.gestor_combate.es_turno_jugador():
+            self.temporizador_ia += dt
+            if self.temporizador_ia >= 0.75:
+                self.temporizador_ia = 0.0
+                self.gestor_combate.ejecutar_turno_ia()
+                if self.fin_partida.partida_terminada:
+                    self.estado = "fin_partida"
 
     def _actualizar_equipo(self):
         personajes = [crear_personaje(nombre) for nombre in self.seleccionados]
@@ -199,35 +254,97 @@ class Juego:
         self._actualizar_equipo()
 
     def _iniciar_partida(self):
-        self.escenario = crear_escenario(self.indice_escenario)
-        self._actualizar_equipo()
-        self._colocar_personajes()
-        self.activo = True
-        self.estado = "jugando"
-
-    def _colocar_personajes(self):
-        ancho, alto = self.escenario.tamano
-        objetivo = (ancho // 2, alto - 2)
-
-        libres = [
-            casilla
-            for casilla in self.escenario.casillas
-            if casilla.transitable() and casilla.personaje is None
-        ]
-        libres.sort(
-            key=lambda casilla: (
-                abs(casilla.coordenadas[0] - objetivo[0])
-                + abs(casilla.coordenadas[1] - objetivo[1]),
-                casilla.coordenadas[1],
-                casilla.coordenadas[0],
-            )
+        self.inicio_partida = InicioPartida()
+        self.inicio_partida.preparar_colocacion(
+            self.indice_escenario, self.seleccionados
         )
+        self.escenario = self.inicio_partida.escenario
+        self.equipo_actual = self.inicio_partida.equipo_jugador
+        personaje_actual = self.inicio_partida.personaje_actual_a_colocar()
+        self.mensaje = (
+            f"Coloca a {personaje_actual.nombre} en tu mitad izquierda del escenario."
+        )
+        self.activo = True
+        self.estado = "colocacion"
 
-        if len(libres) < len(self.equipo_actual.personajes):
-            raise ValueError("No hay suficientes casillas libres para el equipo")
+    def _gestionar_clic_colocacion(self, pos):
+        casilla_clic = self._casilla_en_pos(pos)
+        if casilla_clic is None:
+            return
 
-        for personaje, casilla in zip(self.equipo_actual.personajes, libres):
-            casilla.ocupar(personaje)
+        exito, msg = self.inicio_partida.colocar_personaje_jugador(casilla_clic)
+        self.mensaje = msg
+
+        if exito and not self.inicio_partida.fase_colocacion:
+            orden_turnos = self.inicio_partida.calcular_orden_turnos()
+            self.fin_partida = FinPartida(
+                self.escenario,
+                self.inicio_partida.equipo_jugador,
+                self.inicio_partida.equipo_ia,
+            )
+            self.gestor_combate = GestorCombate(
+                self.escenario,
+                self.inicio_partida.equipo_jugador,
+                self.inicio_partida.equipo_ia,
+                orden_turnos,
+                self.fin_partida,
+            )
+            self.gestor_combate.registrar_mensaje(
+                f"Moneda al aire: prioridad inicial de desempate para {self.inicio_partida.moneda_ganador}."
+            )
+            self.gestor_combate.iniciar_turno_actual()
+            self.temporizador_ia = 0.0
+            self.estado = "jugando"
+
+    def _gestionar_clic_combate(self, pos):
+        if not self.gestor_combate.es_turno_jugador():
+            return
+
+        activo = self.gestor_combate.personaje_activo()
+        if activo is None:
+            return
+
+        if self.gestor_combate.fase_turno == "mover":
+            casilla_clic = self._casilla_en_pos(pos)
+            if casilla_clic is not None:
+                exito, msg = self.gestor_combate.mover_personaje_activo(casilla_clic)
+                self.mensaje = msg
+                if exito and self.gestor_combate.fase_turno == "elegir_ataque":
+                    if activo.movimientos:
+                        self.gestor_combate.movimiento_seleccionado = activo.movimientos[0]
+
+        elif self.gestor_combate.fase_turno == "elegir_ataque":
+            if self.boton_cancelar_mov.pulsado(pos):
+                _, msg = self.gestor_combate.cancelar_movimiento()
+                self.mensaje = msg
+                return
+
+            if self.boton_pasar_ataque.pulsado(pos):
+                self.gestor_combate.pasar_ataque()
+                self.mensaje = ""
+                return
+
+            for mov, rect in self.rects_movimientos:
+                if rect.collidepoint(pos):
+                    self.gestor_combate.movimiento_seleccionado = mov
+                    self.mensaje = f"Movimiento seleccionado: {mov.nombre}"
+                    return
+
+            casilla_clic = self._casilla_en_pos(pos)
+            mov_sel = self.gestor_combate.movimiento_seleccionado
+            if casilla_clic is not None and mov_sel is not None:
+                exito, msg = self.gestor_combate.ejecutar_ataque_activo(
+                    mov_sel, casilla_clic
+                )
+                self.mensaje = msg
+                if self.fin_partida.partida_terminada:
+                    self.estado = "fin_partida"
+
+    def _casilla_en_pos(self, pos):
+        for coord, rect in self.rects_casillas.items():
+            if rect.collidepoint(pos):
+                return self.escenario.obtener_casilla(*coord)
+        return None
 
     def _crear_rects_escenarios(self):
         columnas = len(ESCENARIOS)
@@ -292,12 +409,6 @@ class Juego:
             ),
         )
 
-    def _nombre_con_estado(self, personaje):
-        if not personaje.estado:
-            return personaje.nombre
-        estados = ", ".join(efecto.tipo for efecto in personaje.estado)
-        return f"{personaje.nombre} ({estados})"
-
     def _dibujar_menu(self):
         datos = ESCENARIOS[self.indice_escenario]
         centro_x = self.pantalla_ancho // 2
@@ -311,24 +422,14 @@ class Juego:
             (50, 50, 50),
         )
         equipo_txt = self.fuente_texto.render(
-            f"Equipo: {self.equipo_actual.nombre} - "
-            f"{', '.join(self._nombre_con_estado(p) for p in self.equipo_actual.personajes)}",
+            f"Equipo: {', '.join(self.seleccionados)}",
             True,
             (50, 50, 50),
         )
 
-        self.ventana.blit(
-            titulo,
-            titulo.get_rect(center=(centro_x, centro_y - 170)),
-        )
-        self.ventana.blit(
-            escenario_txt,
-            escenario_txt.get_rect(center=(centro_x, centro_y - 120)),
-        )
-        self.ventana.blit(
-            equipo_txt,
-            equipo_txt.get_rect(center=(centro_x, centro_y - 85)),
-        )
+        self.ventana.blit(titulo, titulo.get_rect(center=(centro_x, centro_y - 170)))
+        self.ventana.blit(escenario_txt, escenario_txt.get_rect(center=(centro_x, centro_y - 120)))
+        self.ventana.blit(equipo_txt, equipo_txt.get_rect(center=(centro_x, centro_y - 85)))
 
         self.boton_escoger_escenario.render_boton()
         self.boton_escoger_equipo.render_boton()
@@ -343,14 +444,8 @@ class Juego:
             (60, 60, 60),
         )
 
-        self.ventana.blit(
-            titulo,
-            titulo.get_rect(center=(centro_x, 45)),
-        )
-        self.ventana.blit(
-            subtitulo,
-            subtitulo.get_rect(center=(centro_x, 85)),
-        )
+        self.ventana.blit(titulo, titulo.get_rect(center=(centro_x, 45)))
+        self.ventana.blit(subtitulo, subtitulo.get_rect(center=(centro_x, 85)))
 
         for indice, rect in enumerate(self.rects_escenarios):
             datos = ESCENARIOS[indice]
@@ -367,50 +462,27 @@ class Juego:
                 border_radius=10,
             )
 
-            nombre = self.fuente_pequena.render(
-                datos["nombre_corto"], True, (25, 45, 65)
-            )
-            self.ventana.blit(
-                nombre,
-                nombre.get_rect(center=(rect.centerx, rect.y + 20)),
-            )
+            nombre = self.fuente_pequena.render(datos["nombre_corto"], True, (25, 45, 65))
+            self.ventana.blit(nombre, nombre.get_rect(center=(rect.centerx, rect.y + 20)))
 
             tamano = self.fuente_mini.render(
-                f"{datos['tamano'][0]} x {datos['tamano'][1]}",
-                True,
-                (60, 60, 60),
+                f"{datos['tamano'][0]} x {datos['tamano'][1]}", True, (60, 60, 60)
             )
-            self.ventana.blit(
-                tamano,
-                tamano.get_rect(center=(rect.centerx, rect.y + 45)),
-            )
+            self.ventana.blit(tamano, tamano.get_rect(center=(rect.centerx, rect.y + 45)))
 
             preview = self.escenarios_preview[indice]
             celdas_obstaculo = len(preview.posicion_obstaculos())
             info1 = self.fuente_mini.render(
-                f"{len(preview.obstaculos)} obstáculos",
-                True,
-                (60, 60, 60),
+                f"{len(preview.obstaculos)} obstáculos", True, (60, 60, 60)
             )
             info2 = self.fuente_mini.render(
-                f"{celdas_obstaculo} casillas",
-                True,
-                (60, 60, 60),
+                f"{celdas_obstaculo} casillas", True, (60, 60, 60)
             )
-            self.ventana.blit(
-                info1,
-                info1.get_rect(center=(rect.centerx, rect.y + 65)),
-            )
-            self.ventana.blit(
-                info2,
-                info2.get_rect(center=(rect.centerx, rect.y + 83)),
-            )
+            self.ventana.blit(info1, info1.get_rect(center=(rect.centerx, rect.y + 65)))
+            self.ventana.blit(info2, info2.get_rect(center=(rect.centerx, rect.y + 83)))
 
             mini_rect = pygame.Rect(
-                rect.x + 12,
-                rect.y + 100,
-                rect.width - 24,
-                rect.height - 115,
+                rect.x + 12, rect.y + 100, rect.width - 24, rect.height - 115
             )
             self._dibujar_miniatura(mini_rect, preview)
 
@@ -421,10 +493,7 @@ class Juego:
         margen = 8
         disponible_ancho = rect.width - margen * 2
         disponible_alto = rect.height - margen * 2
-        celda = max(
-            2,
-            min(disponible_ancho // ancho, disponible_alto // alto),
-        )
+        celda = max(2, min(disponible_ancho // ancho, disponible_alto // alto))
         tablero_ancho = celda * ancho
         tablero_alto = celda * alto
         x0 = rect.x + (rect.width - tablero_ancho) // 2
@@ -434,20 +503,13 @@ class Juego:
             x, y = casilla.coordenadas
             color = (230, 235, 215)
             if casilla.obstaculo is not None:
-                color = COLORES_OBSTACULO.get(
-                    casilla.obstaculo.tipo, (105, 105, 105)
-                )
+                color = COLORES_OBSTACULO.get(casilla.obstaculo.tipo, (105, 105, 105))
             pygame.draw.rect(
-                self.ventana,
-                color,
-                (x0 + x * celda, y0 + y * celda, celda, celda),
+                self.ventana, color, (x0 + x * celda, y0 + y * celda, celda, celda)
             )
 
         pygame.draw.rect(
-            self.ventana,
-            (60, 60, 60),
-            (x0, y0, tablero_ancho, tablero_alto),
-            width=1,
+            self.ventana, (60, 60, 60), (x0, y0, tablero_ancho, tablero_alto), width=1
         )
 
     def _dibujar_escoger_equipo(self):
@@ -455,50 +517,27 @@ class Juego:
         titulo = self.fuente_titulo.render("ESCOGER EQUIPO", True, (25, 45, 65))
         texto_subtitulo = self.mensaje or (
             f"Elige hasta {self.max_equipo} personajes. "
-            "Las estadísticas no se pueden modificar."
+            "Dragón, Sacerdote y Arquero tienen movimientos completos de prueba."
         )
         color_subtitulo = (180, 40, 40) if self.mensaje else (60, 60, 60)
-        subtitulo = self.fuente_texto.render(
-            texto_subtitulo, True, color_subtitulo
-        )
+        subtitulo = self.fuente_texto.render(texto_subtitulo, True, color_subtitulo)
 
-        self.ventana.blit(
-            titulo,
-            titulo.get_rect(center=(centro_x, 45)),
-        )
-        self.ventana.blit(
-            subtitulo,
-            subtitulo.get_rect(center=(centro_x, 85)),
-        )
+        self.ventana.blit(titulo, titulo.get_rect(center=(centro_x, 45)))
+        self.ventana.blit(subtitulo, subtitulo.get_rect(center=(centro_x, 85)))
 
         for columna, categoria in enumerate(CATEGORIAS):
             color_categoria = COLORES_CATEGORIA[categoria]
-            primer_rect = self.rects_personajes[
-                self.categorias[categoria][0]
-            ]
-            etiqueta = self.fuente_mini.render(
-                categoria, True, color_categoria
-            )
-            self.ventana.blit(
-                etiqueta,
-                etiqueta.get_rect(
-                    center=(primer_rect.centerx, 100)
-                ),
-            )
+            primer_rect = self.rects_personajes[self.categorias[categoria][0]]
+            etiqueta = self.fuente_mini.render(categoria, True, color_categoria)
+            self.ventana.blit(etiqueta, etiqueta.get_rect(center=(primer_rect.centerx, 100)))
 
             for nombre in self.categorias[categoria]:
                 rect = self.rects_personajes[nombre]
                 seleccionado = nombre in self.seleccionados
-                color_fondo = (
-                    (235, 245, 230) if seleccionado else (245, 246, 240)
-                )
-                color_borde = (
-                    (40, 140, 90) if seleccionado else (90, 100, 90)
-                )
+                color_fondo = (235, 245, 230) if seleccionado else (245, 246, 240)
+                color_borde = (40, 140, 90) if seleccionado else (90, 100, 90)
 
-                pygame.draw.rect(
-                    self.ventana, color_fondo, rect, border_radius=8
-                )
+                pygame.draw.rect(self.ventana, color_fondo, rect, border_radius=8)
                 pygame.draw.rect(
                     self.ventana,
                     color_borde,
@@ -513,9 +552,7 @@ class Juego:
                     border_radius=3,
                 )
 
-                nombre_txt = self.fuente_pequena.render(
-                    nombre, True, (25, 45, 65)
-                )
+                nombre_txt = self.fuente_pequena.render(nombre, True, (25, 45, 65))
                 self.ventana.blit(nombre_txt, (rect.x + 16, rect.y + 8))
 
                 datos = PERSONAJES[nombre]
@@ -535,26 +572,47 @@ class Juego:
             (30, 30, 30),
         )
         self.ventana.blit(
-            equipo_txt,
-            equipo_txt.get_rect(
-                center=(centro_x, self.pantalla_alto - 85)
-            ),
+            equipo_txt, equipo_txt.get_rect(center=(centro_x, self.pantalla_alto - 85))
         )
         self.boton_volver.render_boton()
 
     def _dibujar_escenario(self):
         ancho, alto = self.escenario.tamano
+        zona_tablero_ancho = self.pantalla_ancho - 560
+        zona_tablero_alto = self.pantalla_alto - 175
         tam_casilla = min(
-            80,
-            (self.pantalla_alto - 210) // max(alto, 1),
-            (self.pantalla_ancho - 100) // max(ancho, 1),
+            70,
+            zona_tablero_alto // max(alto, 1),
+            zona_tablero_ancho // max(ancho, 1),
         )
-        tam_casilla = max(tam_casilla, 20)
+        tam_casilla = max(tam_casilla, 22)
 
         tablero_ancho = ancho * tam_casilla
         tablero_alto = alto * tam_casilla
-        origen_x = (self.pantalla_ancho - tablero_ancho) // 2
-        origen_y = 115 + (self.pantalla_alto - 210 - tablero_alto) // 2
+        origen_x = 280 + (zona_tablero_ancho - tablero_ancho) // 2
+        origen_y = 95 + (zona_tablero_alto - tablero_alto) // 2
+
+        self.rects_casillas = {}
+
+        resaltado_colocacion = set()
+        resaltado_movimiento = set()
+        resaltado_ataque = set()
+        activo = None
+
+        if self.estado == "colocacion":
+            resaltado_colocacion = set(self.inicio_partida.casillas_validas_jugador)
+        elif self.estado == "jugando" and self.gestor_combate is not None:
+            activo = self.gestor_combate.personaje_activo()
+            if activo is not None and self.gestor_combate.es_turno_jugador():
+                if self.gestor_combate.fase_turno == "mover":
+                    resaltado_movimiento = set(
+                        activo.casillas_alcanzables(self.escenario).keys()
+                    )
+                elif self.gestor_combate.fase_turno == "elegir_ataque":
+                    mov_sel = self.gestor_combate.movimiento_seleccionado
+                    resaltado_ataque = set(
+                        activo.casillas_en_rango_ataque(self.escenario, mov_sel)
+                    )
 
         for casilla in self.escenario.casillas:
             x, y = casilla.coordenadas
@@ -564,121 +622,276 @@ class Juego:
                 tam_casilla,
                 tam_casilla,
             )
-            pygame.draw.rect(self.ventana, (240, 245, 225), rect)
-            pygame.draw.rect(self.ventana, (90, 100, 90), rect, width=1)
+            self.rects_casillas[(x, y)] = rect
+
+            if not casilla.esta_activa():
+                pygame.draw.rect(self.ventana, (25, 30, 38), rect)
+                pygame.draw.rect(self.ventana, (45, 50, 60), rect, width=1)
+                continue
+
+            color_base = (240, 245, 225)
+            if casilla in resaltado_colocacion and not casilla.esta_ocupado():
+                color_base = (200, 242, 205)
+            elif casilla in resaltado_movimiento:
+                color_base = (195, 232, 252)
+            elif casilla in resaltado_ataque:
+                color_base = (255, 212, 200)
+
+            pygame.draw.rect(self.ventana, color_base, rect)
+
+            if getattr(casilla, "aviso_caida", False):
+                pygame.draw.rect(self.ventana, (220, 45, 45), rect, width=3)
+            else:
+                pygame.draw.rect(self.ventana, (90, 100, 90), rect, width=1)
 
             if casilla.obstaculo is not None:
                 color_obstaculo = COLORES_OBSTACULO.get(
                     casilla.obstaculo.tipo, (105, 105, 105)
                 )
-                pygame.draw.rect(
-                    self.ventana,
-                    color_obstaculo,
-                    rect.inflate(-10, -10),
-                    border_radius=6,
-                )
-                if (
-                    casilla.obstaculo.destructible
-                    and casilla.coordenadas
-                    == casilla.obstaculo.casillas[0].coordenadas
-                ):
-                    vida_txt = self.fuente_mini.render(
-                        str(casilla.obstaculo.vida), True, (255, 255, 255)
+                if getattr(casilla.obstaculo, "es_trampa", False):
+                    puntos = [
+                        (rect.centerx, rect.top + 6),
+                        (rect.right - 6, rect.centery),
+                        (rect.centerx, rect.bottom - 6),
+                        (rect.left + 6, rect.centery),
+                    ]
+                    pygame.draw.polygon(self.ventana, color_obstaculo, puntos)
+                else:
+                    pygame.draw.rect(
+                        self.ventana,
+                        color_obstaculo,
+                        rect.inflate(-8, -8),
+                        border_radius=6,
                     )
-                    self.ventana.blit(
-                        vida_txt, vida_txt.get_rect(center=rect.center)
-                    )
+                    if (
+                        casilla.obstaculo.destructible
+                        and casilla.coordenadas
+                        == casilla.obstaculo.casillas[0].coordenadas
+                    ):
+                        vida_txt = self.fuente_mini.render(
+                            str(casilla.obstaculo.vida), True, (255, 255, 255)
+                        )
+                        self.ventana.blit(vida_txt, vida_txt.get_rect(center=rect.center))
 
             if casilla.personaje is not None:
-                color_personaje = COLORES_CATEGORIA.get(
-                    casilla.personaje.categoria, (40, 140, 90)
+                p = casilla.personaje
+                color_personaje = COLORES_CATEGORIA.get(p.categoria, (40, 140, 90))
+                escala = getattr(p, "factor_tamano", 1.0)
+                radio = max(6, int((tam_casilla // 3) * escala))
+
+                color_aro = (
+                    (255, 215, 0)
+                    if p is activo
+                    else (
+                        (30, 90, 210)
+                        if p.equipo is self.inicio_partida.equipo_jugador
+                        else (210, 45, 45)
+                    )
                 )
-                radio = max(6, tam_casilla // 3)
-                pygame.draw.circle(
-                    self.ventana, color_personaje, rect.center, radio
-                )
-                pygame.draw.circle(
-                    self.ventana,
-                    (20, 20, 20),
-                    rect.center,
-                    radio,
-                    width=2,
-                )
-                if tam_casilla >= 36:
+                pygame.draw.circle(self.ventana, color_aro, rect.center, radio + 3)
+                pygame.draw.circle(self.ventana, color_personaje, rect.center, radio)
+
+                if tam_casilla >= 32:
                     inicial = self.fuente_pequena.render(
-                        casilla.personaje.nombre[0].upper(),
-                        True,
-                        (255, 255, 255),
+                        p.nombre[0].upper(), True, (255, 255, 255)
                     )
-                    self.ventana.blit(
-                        inicial, inicial.get_rect(center=rect.center)
-                    )
+                    self.ventana.blit(inicial, inicial.get_rect(center=rect.center))
 
-    def _dibujar_leyenda(self):
-        items = [
-            (COLORES_CATEGORIA["Tanque"], "Tanque"),
-            (COLORES_CATEGORIA["Support"], "Support"),
-            (COLORES_CATEGORIA["Daño (melee)"], "Melee"),
-            (COLORES_CATEGORIA["Daño (distancia)"], "Distancia"),
-            ((105, 105, 105), "Gris: bloquea"),
-            ((150, 110, 70), "Marrón: destructible"),
-        ]
+                barra_w = tam_casilla - 8
+                ratio_vida = max(0.0, p.p_vida / max(1, p.p_vida_max))
+                pygame.draw.rect(
+                    self.ventana, (40, 40, 40), (rect.x + 4, rect.y + 3, barra_w, 4)
+                )
+                pygame.draw.rect(
+                    self.ventana,
+                    (50, 200, 80),
+                    (rect.x + 4, rect.y + 3, int(barra_w * ratio_vida), 4),
+                )
 
-        ancho_total = 0
-        for _, texto in items:
-            ancho_total += 12 + 5 + self.fuente_mini.size(texto)[0] + 20
-        x = (self.pantalla_ancho - ancho_total) // 2
-        y = self.pantalla_alto - 25
+    def _dibujar_panel_izquierdo_turnos(self):
+        panel = pygame.Rect(15, 95, 250, self.pantalla_alto - 150)
+        pygame.draw.rect(self.ventana, (242, 247, 250), panel, border_radius=10)
+        pygame.draw.rect(self.ventana, (80, 100, 115), panel, width=2, border_radius=10)
 
-        for color, texto in items:
-            pygame.draw.rect(self.ventana, color, (x, y - 6, 12, 12))
+        titulo = self.fuente_texto.render("ORDEN DE TURNOS", True, (25, 45, 65))
+        self.ventana.blit(titulo, (panel.x + 15, panel.y + 12))
+
+        if self.gestor_combate is None:
+            return
+
+        vuelta_txt = self.fuente_pequena.render(
+            f"Vuelta: {self.gestor_combate.vuelta_actual} | "
+            f"Tablero: {self.escenario.dimensiones_activas()[0]}x{self.escenario.dimensiones_activas()[1]}",
+            True,
+            (50, 70, 85),
+        )
+        self.ventana.blit(vuelta_txt, (panel.x + 15, panel.y + 42))
+
+        activo = self.gestor_combate.personaje_activo()
+        y = panel.y + 75
+        for idx, p in enumerate(self.gestor_combate.orden_turnos):
+            es_actual = p is activo
+            bg = (255, 245, 195) if es_actual else (230, 238, 242)
+            fila_rect = pygame.Rect(panel.x + 10, y, panel.width - 20, 56)
+            pygame.draw.rect(self.ventana, bg, fila_rect, border_radius=6)
             pygame.draw.rect(
-                self.ventana, (40, 40, 40), (x, y - 6, 12, 12), width=1
+                self.ventana,
+                (190, 140, 20) if es_actual else (150, 165, 175),
+                fila_rect,
+                width=2 if es_actual else 1,
+                border_radius=6,
             )
-            etiqueta = self.fuente_mini.render(texto, True, (40, 40, 40))
-            self.ventana.blit(etiqueta, (x + 17, y - 8))
-            x += 12 + 5 + etiqueta.get_width() + 20
+
+            bando = "J1" if p.equipo is self.inicio_partida.equipo_jugador else "IA"
+            linea1 = self.fuente_pequena.render(
+                f"{idx + 1}. [{bando}] {p.nombre} (Vel {p.velocidad_actual()})",
+                True,
+                (20, 35, 50),
+            )
+            linea2 = self.fuente_mini.render(
+                f"PS: {p.p_vida}/{p.p_vida_max} | EN: {p.p_energia} | DEF: {p.p_defensa + p.buff_defensa}",
+                True,
+                (60, 60, 60),
+            )
+            self.ventana.blit(linea1, (fila_rect.x + 8, fila_rect.y + 6))
+            self.ventana.blit(linea2, (fila_rect.x + 8, fila_rect.y + 28))
+
+            if p.estado:
+                est_txt = self.fuente_mini.render(
+                    ", ".join(e.nombre for e in p.estado), True, (165, 45, 45)
+                )
+                self.ventana.blit(est_txt, (fila_rect.x + 8, fila_rect.y + 42))
+
+            y += 64
+
+    def _dibujar_panel_derecho_acciones(self):
+        panel = pygame.Rect(self.pantalla_ancho - 285, 95, 270, self.pantalla_alto - 150)
+        pygame.draw.rect(self.ventana, (242, 247, 250), panel, border_radius=10)
+        pygame.draw.rect(self.ventana, (80, 100, 115), panel, width=2, border_radius=10)
+
+        self.rects_movimientos = []
+        if self.gestor_combate is None:
+            return
+
+        activo = self.gestor_combate.personaje_activo()
+        if activo is None:
+            return
+
+        titulo = self.fuente_texto.render("ACCIONES", True, (25, 45, 65))
+        self.ventana.blit(titulo, (panel.x + 15, panel.y + 12))
+
+        fase_txt = self.fuente_pequena.render(
+            f"Fase: {self.gestor_combate.fase_turno.upper()}", True, (40, 95, 130)
+        )
+        self.ventana.blit(fase_txt, (panel.x + 15, panel.y + 42))
+
+        y = panel.y + 72
+        for mov in activo.movimientos:
+            rect_m = pygame.Rect(panel.x + 12, y, panel.width - 24, 62)
+            seleccionado = mov is self.gestor_combate.movimiento_seleccionado
+            bg = (210, 240, 220) if seleccionado else (232, 236, 240)
+            pygame.draw.rect(self.ventana, bg, rect_m, border_radius=6)
+            pygame.draw.rect(
+                self.ventana,
+                (40, 140, 90) if seleccionado else (130, 140, 150),
+                rect_m,
+                width=2 if seleccionado else 1,
+                border_radius=6,
+            )
+
+            t1 = self.fuente_pequena.render(
+                f"{mov.nombre} ({mov.coste_energia} EN)", True, (20, 35, 50)
+            )
+            tipo_val = f"Cura {mov.dano}" if mov.es_curacion else f"Daño +{mov.dano}"
+            t2 = self.fuente_mini.render(
+                f"{tipo_val} | Área {mov.casillas_afectadas[0]}x{mov.casillas_afectadas[1]} | Ef: {mov.efecto.value}",
+                True,
+                (60, 60, 60),
+            )
+            self.ventana.blit(t1, (rect_m.x + 8, rect_m.y + 8))
+            self.ventana.blit(t2, (rect_m.x + 8, rect_m.y + 34))
+
+            self.rects_movimientos.append((mov, rect_m))
+            y += 70
+
+        log_y = y + 10
+        log_tit = self.fuente_pequena.render("Registro:", True, (25, 45, 65))
+        self.ventana.blit(log_tit, (panel.x + 15, log_y))
+        log_y += 22
+        for linea in self.gestor_combate.log_combate[-5:]:
+            txt_l = self.fuente_mini.render(linea[:42], True, (45, 45, 45))
+            self.ventana.blit(txt_l, (panel.x + 15, log_y))
+            log_y += 18
+
+        if (
+            self.gestor_combate.es_turno_jugador()
+            and self.gestor_combate.fase_turno == "elegir_ataque"
+        ):
+            self.boton_cancelar_mov.render_boton()
+            self.boton_pasar_ataque.render_boton()
+
+    def _dibujar_colocacion(self):
+        centro_x = self.pantalla_ancho // 2
+        titulo = self.fuente_aviso.render(
+            f"FASE DE DESPLIEGUE - {self.escenario.nombre} (ESC para volver al menú)",
+            True,
+            (25, 45, 65),
+        )
+        subtitulo = self.fuente_texto.render(
+            self.mensaje, True, (30, 80, 45)
+        )
+        self.ventana.blit(titulo, titulo.get_rect(center=(centro_x, 28)))
+        self.ventana.blit(subtitulo, subtitulo.get_rect(center=(centro_x, 62)))
+        self._dibujar_escenario()
 
     def _dibujar_jugando(self):
         centro_x = self.pantalla_ancho // 2
-        texto = self.fuente_aviso.render(
-            f"¡Jugando! Equipo: {self.equipo_actual.nombre} "
-            "(ESC para volver al menú)",
+        activo = self.gestor_combate.personaje_activo()
+        turno_str = (
+            f"Turno de {activo.nombre} ({activo.equipo.nombre})"
+            if activo
+            else "Combate"
+        )
+        titulo = self.fuente_aviso.render(
+            f"{self.escenario.nombre} | {turno_str} (ESC para salir)",
             True,
             (25, 45, 65),
         )
         info = self.fuente_texto.render(
-            f"Escenario: {self.escenario.nombre} "
-            f"({self.escenario.tamano[0]}x{self.escenario.tamano[1]}) | "
-            f"Obstáculos: {len(self.escenario.obstaculos)} "
-            f"({len(self.escenario.posicion_obstaculos())} casillas)",
+            self.mensaje or "Haz clic en una casilla azul para moverte.",
             True,
             (30, 30, 30),
         )
+        self.ventana.blit(titulo, titulo.get_rect(center=(centro_x, 28)))
+        self.ventana.blit(info, info.get_rect(center=(centro_x, 62)))
 
-        self.ventana.blit(
-            texto,
-            texto.get_rect(center=(centro_x, 30)),
-        )
-        self.ventana.blit(
-            info,
-            info.get_rect(center=(centro_x, 70)),
-        )
+        self._dibujar_panel_izquierdo_turnos()
         self._dibujar_escenario()
+        self._dibujar_panel_derecho_acciones()
 
-        equipo_txt = self.fuente_texto.render(
-            f"Equipo: "
-            f"{', '.join(self._nombre_con_estado(p) for p in self.equipo_actual.personajes)}",
+    def _dibujar_fin_partida(self):
+        centro_x = self.pantalla_ancho // 2
+        centro_y = self.pantalla_alto // 2
+        titulo_txt, sub_txt = self.fin_partida.pantalla_victoria_perdida()
+
+        color_titulo = (
+            (30, 130, 70)
+            if self.fin_partida.ganador == "victoria"
+            else (180, 45, 45)
+        )
+        titulo = self.fuente_titulo.render(titulo_txt, True, color_titulo)
+        subtitulo = self.fuente_aviso.render(sub_txt, True, (35, 45, 55))
+        resumen = self.fuente_texto.render(
+            f"Vueltas jugadas: {self.fin_partida.vueltas_completadas} | "
+            f"Escenario: {self.escenario.nombre}",
             True,
-            (30, 30, 30),
+            (50, 50, 50),
         )
-        self.ventana.blit(
-            equipo_txt,
-            equipo_txt.get_rect(
-                center=(centro_x, self.pantalla_alto - 55)
-            ),
-        )
-        self._dibujar_leyenda()
+
+        self.ventana.blit(titulo, titulo.get_rect(center=(centro_x, centro_y - 80)))
+        self.ventana.blit(subtitulo, subtitulo.get_rect(center=(centro_x, centro_y - 20)))
+        self.ventana.blit(resumen, resumen.get_rect(center=(centro_x, centro_y + 30)))
+        self.boton_volver.render_boton()
 
     def renderizacion(self):
         self.ventana.fill((150, 220, 230))
@@ -691,8 +904,12 @@ class Juego:
             self._dibujar_escoger_escenario()
         elif self.estado == "escoger_equipo":
             self._dibujar_escoger_equipo()
+        elif self.estado == "colocacion":
+            self._dibujar_colocacion()
         elif self.estado == "jugando":
             self._dibujar_jugando()
+        elif self.estado == "fin_partida":
+            self._dibujar_fin_partida()
 
         pygame.display.flip()
 

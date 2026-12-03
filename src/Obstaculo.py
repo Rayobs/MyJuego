@@ -8,6 +8,7 @@ class Obstaculo:
         destructible,
         escenario,
         vida=50,
+        es_trampa=False,
     ):
         if not casillas:
             raise ValueError("Un obstáculo debe ocupar al menos una casilla")
@@ -19,6 +20,7 @@ class Obstaculo:
         self.dano = dano
         self.reglas_bloqueo = reglas_bloqueo
         self.destructible = destructible
+        self.es_trampa = es_trampa
         self.vida = vida if destructible else None
         self.escenario = escenario
 
