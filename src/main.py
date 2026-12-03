@@ -5,10 +5,8 @@ from CatalogoEscenarios import ESCENARIOS, crear_escenarios
 from CatalogoPersonajes import (
     CATEGORIAS,
     PERSONAJES,
-    crear_personaje,
     personajes_por_categoria,
 )
-from Equipo import Equipo
 from FinPartida import FinPartida
 from GestorCombate import GestorCombate
 from InicioPartida import InicioPartida
@@ -85,14 +83,20 @@ class Juego:
         self.fuente_mini = pygame.font.SysFont(None, 16)
 
         self.categorias = personajes_por_categoria()
+        self.nombres_personajes = [
+            nombre
+            for categoria in CATEGORIAS
+            for nombre in self.categorias[categoria]
+        ]
         self.max_equipo = 3
-        self.seleccionados = ["Dragón", "Sacerdote", "Arquero"]
-        self.indice_escenario = 0
+        self.slots_equipo = [None] * self.max_equipo
+        self.slot_activo = None
+        self.personaje_resaltado = None
+        self.indice_escenario = None
         self.mensaje = ""
 
         self.escenarios_preview = crear_escenarios()
         self.escenario = None
-        self._actualizar_equipo()
 
         self.inicio_partida = InicioPartida()
         self.fin_partida = None
@@ -102,22 +106,22 @@ class Juego:
         self.rects_movimientos = []
 
         self.rects_escenarios = self._crear_rects_escenarios()
+        self.rect_panel_equipo = self._crear_rect_panel_equipo()
         self.rects_personajes = self._crear_rects_personajes()
+        self.rects_slots = self._crear_rects_slots()
 
         centro_x = self.pantalla_ancho // 2
-        centro_y = self.pantalla_alto // 2
-        self.boton_escoger_escenario = Boton(
-            self.ventana, "Escoger escenario", centro_x, centro_y, ancho=320
-        )
-        self.boton_escoger_equipo = Boton(
-            self.ventana, "Escoger equipo", centro_x, centro_y + 75, ancho=320
-        )
-        self.boton_iniciar = Boton(
-            self.ventana, "Iniciar partida", centro_x, centro_y + 150, ancho=320
-        )
-        self.boton_volver = Boton(
+        self.boton_iniciar_combate = Boton(
             self.ventana,
-            "Volver al menú",
+            "INICIAR COMBATE",
+            self.rect_panel_equipo.centerx,
+            self.rect_panel_equipo.bottom - 38,
+            ancho=self.rect_panel_equipo.width - 24,
+            alto=48,
+        )
+        self.boton_volver_escenarios = Boton(
+            self.ventana,
+            "Volver a escenarios",
             centro_x,
             self.pantalla_alto - 35,
             ancho=280,
@@ -158,38 +162,41 @@ class Juego:
             if event.type == pygame.QUIT:
                 self.salir = True
 
-            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                pos = pygame.mouse.get_pos()
-
+            elif event.type == pygame.MOUSEBUTTONDOWN:
                 if self.estado == "inicio":
-                    self.estado = "menu"
+                    self._entrar_seleccion_escenario()
+                    continue
+                if event.button != 1:
+                    continue
 
-                elif self.estado == "menu":
-                    if self.boton_escoger_escenario.pulsado(pos):
-                        self.mensaje = ""
-                        self.estado = "escoger_escenario"
-                    elif self.boton_escoger_equipo.pulsado(pos):
-                        self.mensaje = ""
-                        self.estado = "escoger_equipo"
-                    elif self.boton_iniciar.pulsado(pos):
-                        self._iniciar_partida()
+                pos = event.pos
 
-                elif self.estado == "escoger_escenario":
+                if self.estado == "escoger_escenario":
                     for indice, rect in enumerate(self.rects_escenarios):
                         if rect.collidepoint(pos):
                             self.indice_escenario = indice
+                            self.estado = "escoger_equipo"
+                            self.slot_activo = None
+                            self.personaje_resaltado = None
+                            self.mensaje = ""
                             break
-                    if self.boton_volver.pulsado(pos):
-                        self.estado = "menu"
 
                 elif self.estado == "escoger_equipo":
-                    for nombre, rect in self.rects_personajes.items():
-                        if rect.collidepoint(pos):
-                            self._alternar_personaje(nombre)
-                            break
-                    if self.boton_volver.pulsado(pos):
-                        self.mensaje = ""
-                        self.estado = "menu"
+                    if (
+                        self._equipo_completo()
+                        and self.boton_iniciar_combate.pulsado(pos)
+                    ):
+                        self._iniciar_partida()
+                        continue
+
+                    indice_slot = self._slot_en_pos(pos)
+                    if indice_slot is not None:
+                        self._seleccionar_slot(indice_slot)
+                        continue
+
+                    nombre = self._personaje_en_pos(pos)
+                    if nombre is not None:
+                        self._seleccionar_personaje(nombre)
 
                 elif self.estado == "colocacion":
                     self._gestionar_clic_colocacion(pos)
@@ -198,30 +205,36 @@ class Juego:
                     self._gestionar_clic_combate(pos)
 
                 elif self.estado == "fin_partida":
-                    if self.boton_volver.pulsado(pos):
-                        self.activo = False
-                        self.estado = "menu"
+                    if self.boton_volver_escenarios.pulsado(pos):
+                        self._volver_a_escenarios(limpiar_equipo=True)
+
+            elif event.type == pygame.MOUSEMOTION:
+                if self.estado == "escoger_equipo":
+                    self._actualizar_resaltado(event.pos)
 
             elif event.type == pygame.KEYDOWN:
                 if self.estado == "inicio":
-                    self.estado = "menu"
+                    self._entrar_seleccion_escenario()
                 elif event.key == pygame.K_ESCAPE:
-                    if self.estado in (
-                        "jugando",
-                        "colocacion",
-                        "fin_partida",
-                        "escoger_escenario",
-                        "escoger_equipo",
-                    ):
-                        self.activo = False
-                        self.mensaje = ""
-                        self.estado = "menu"
+                    if self.estado == "escoger_escenario":
+                        self.estado = "inicio"
+                    elif self.estado == "escoger_equipo":
+                        self._entrar_seleccion_escenario()
+                    elif self.estado in ("jugando", "colocacion", "fin_partida"):
+                        self._volver_a_escenarios(limpiar_equipo=True)
+                elif self.estado == "escoger_equipo" and event.key in (
+                    pygame.K_RETURN,
+                    pygame.K_KP_ENTER,
+                ):
+                    if self._equipo_completo():
+                        self._iniciar_partida()
 
     def actualizaciones(self, dt):
         if self.estado != "jugando" or self.gestor_combate is None:
             return
 
         if self.fin_partida is not None and self.fin_partida.partida_terminada:
+            self.activo = False
             self.estado = "fin_partida"
             return
 
@@ -231,35 +244,157 @@ class Juego:
                 self.temporizador_ia = 0.0
                 self.gestor_combate.ejecutar_turno_ia()
                 if self.fin_partida.partida_terminada:
+                    self.activo = False
                     self.estado = "fin_partida"
 
-    def _actualizar_equipo(self):
-        personajes = [crear_personaje(nombre) for nombre in self.seleccionados]
-        self.equipo_actual = Equipo("Equipo 1", personajes)
-        self.equipos = [self.equipo_actual]
-
-    def _alternar_personaje(self, nombre):
-        if nombre in self.seleccionados:
-            if len(self.seleccionados) == 1:
-                self.mensaje = "El equipo debe tener al menos un personaje"
-                return
-            self.seleccionados.remove(nombre)
-        else:
-            if len(self.seleccionados) >= self.max_equipo:
-                self.mensaje = f"Máximo {self.max_equipo} personajes en el equipo"
-                return
-            self.seleccionados.append(nombre)
-
+    def _entrar_seleccion_escenario(self):
+        self.estado = "escoger_escenario"
+        self.indice_escenario = None
+        self.slot_activo = None
+        self.personaje_resaltado = None
         self.mensaje = ""
-        self._actualizar_equipo()
+
+    def _equipo_completo(self):
+        return (
+            all(nombre is not None for nombre in self.slots_equipo)
+            and len(set(self.slots_equipo)) == self.max_equipo
+        )
+
+    def _indice_en_equipo(self, nombre):
+        for indice, elegido in enumerate(self.slots_equipo):
+            if elegido == nombre:
+                return indice
+        return None
+
+    def _slot_en_pos(self, pos):
+        for indice, rect in enumerate(self.rects_slots):
+            if rect.collidepoint(pos):
+                return indice
+        return None
+
+    def _personaje_en_pos(self, pos):
+        for nombre, rect in self.rects_personajes.items():
+            if rect.collidepoint(pos):
+                return nombre
+        return None
+
+    def _actualizar_resaltado(self, pos):
+        nombre = self._personaje_en_pos(pos)
+        if nombre is not None:
+            self.personaje_resaltado = nombre
+            return
+
+        indice_slot = self._slot_en_pos(pos)
+        if indice_slot is not None:
+            self.personaje_resaltado = self.slots_equipo[indice_slot]
+            return
+
+        self.personaje_resaltado = None
+
+    def _seleccionar_slot(self, indice):
+        nombre = self.slots_equipo[indice]
+        if nombre is None:
+            self.slot_activo = None
+            self.personaje_resaltado = None
+            self.mensaje = "Ese puesto está vacío. Elige un personaje."
+            return
+
+        self.personaje_resaltado = nombre
+        if self.slot_activo == indice:
+            self.slot_activo = None
+            self.mensaje = ""
+            return
+
+        self.slot_activo = indice
+        self.mensaje = f"Selecciona el personaje que reemplazará a {nombre}."
+
+    def _seleccionar_personaje(self, nombre):
+        self.personaje_resaltado = nombre
+        indice_existente = self._indice_en_equipo(nombre)
+
+        if self.slot_activo is not None:
+            if indice_existente == self.slot_activo:
+                self.slot_activo = None
+                self.mensaje = ""
+                return
+
+            if indice_existente is not None:
+                self.slot_activo = indice_existente
+                self.mensaje = f"Selecciona el personaje que reemplazará a {nombre}."
+                return
+
+            anterior = self.slots_equipo[self.slot_activo]
+            self.slots_equipo[self.slot_activo] = nombre
+            self.slot_activo = None
+            self.mensaje = f"{nombre} reemplaza a {anterior}."
+            return
+
+        if indice_existente is not None:
+            self.slot_activo = indice_existente
+            self.mensaje = f"Selecciona el personaje que reemplazará a {nombre}."
+            return
+
+        if None in self.slots_equipo:
+            indice = self.slots_equipo.index(None)
+            self.slots_equipo[indice] = nombre
+            if self._equipo_completo():
+                self.mensaje = "Equipo completo. Pulsa INICIAR COMBATE."
+            else:
+                self.mensaje = ""
+            return
+
+        self.mensaje = (
+            "El equipo está completo. Selecciona primero un personaje "
+            "del equipo para reemplazarlo."
+        )
+
+    def _reiniciar_seleccion_equipo(self):
+        self.slots_equipo = [None] * self.max_equipo
+        self.slot_activo = None
+        self.personaje_resaltado = None
+        self.mensaje = ""
+
+    def _volver_a_escenarios(self, limpiar_equipo=False):
+        self.activo = False
+        self.estado = "escoger_escenario"
+        self.escenario = None
+        self.equipo_actual = None
+        self.gestor_combate = None
+        self.fin_partida = None
+        self.inicio_partida = InicioPartida()
+        self.rects_casillas = {}
+        self.rects_movimientos = []
+        self.temporizador_ia = 0.0
+        self.indice_escenario = None
+        self.slot_activo = None
+        self.personaje_resaltado = None
+        self.mensaje = ""
+
+        if limpiar_equipo:
+            self._reiniciar_seleccion_equipo()
 
     def _iniciar_partida(self):
+        if self.indice_escenario is None:
+            self.mensaje = "Selecciona un escenario para iniciar el combate."
+            self.estado = "escoger_escenario"
+            return
+
+        if not self._equipo_completo():
+            self.mensaje = "Selecciona 3 personajes para iniciar el combate."
+            return
+
+        nombres = list(self.slots_equipo)
         self.inicio_partida = InicioPartida()
         self.inicio_partida.preparar_colocacion(
-            self.indice_escenario, self.seleccionados
+            self.indice_escenario, nombres
         )
         self.escenario = self.inicio_partida.escenario
         self.equipo_actual = self.inicio_partida.equipo_jugador
+        self.fin_partida = None
+        self.gestor_combate = None
+        self.rects_casillas = {}
+        self.rects_movimientos = []
+        self.temporizador_ia = 0.0
         personaje_actual = self.inicio_partida.personaje_actual_a_colocar()
         self.mensaje = (
             f"Coloca a {personaje_actual.nombre} en tu mitad izquierda del escenario."
@@ -338,6 +473,7 @@ class Juego:
                 )
                 self.mensaje = msg
                 if self.fin_partida.partida_terminada:
+                    self.activo = False
                     self.estado = "fin_partida"
 
     def _casilla_en_pos(self, pos):
@@ -368,31 +504,74 @@ class Juego:
             for indice in range(columnas)
         ]
 
-    def _crear_rects_personajes(self):
-        columnas = len(CATEGORIAS)
-        espacio = 8
-        ancho = min(
-            210,
-            (self.pantalla_ancho - 80 - espacio * (columnas - 1)) // columnas,
+    def _crear_rect_panel_equipo(self):
+        margen = 20
+        ancho_panel = 232
+        alto_barra = 72
+        barra_y = self.pantalla_alto - alto_barra - 14
+        return pygame.Rect(
+            self.pantalla_ancho - margen - ancho_panel,
+            105,
+            ancho_panel,
+            barra_y - 105 - 12,
         )
-        alto = 70
+
+    def _crear_rects_personajes(self):
+        columnas = 5
+        filas = 3
+        espacio = 8
+        x0 = 20
+        y0 = 108
+        ancho_disponible = self.rect_panel_equipo.x - x0 - 16
+        alto_disponible = self.rect_panel_equipo.bottom - y0
+
+        ancho = max(80, (ancho_disponible - espacio * (columnas - 1)) // columnas)
+        alto = max(60, (alto_disponible - espacio * (filas - 1)) // filas)
         total_ancho = columnas * ancho + espacio * (columnas - 1)
-        x0 = (self.pantalla_ancho - total_ancho) // 2
-        y0 = 112
+        total_alto = filas * alto + espacio * (filas - 1)
+        x0 += max(0, (ancho_disponible - total_ancho) // 2)
+        y0 += max(0, (alto_disponible - total_alto) // 2)
 
         rects = {}
-        for columna, categoria in enumerate(CATEGORIAS):
-            for fila, nombre in enumerate(self.categorias[categoria]):
-                x = x0 + columna * (ancho + espacio)
-                y = y0 + fila * (alto + espacio)
-                rects[nombre] = pygame.Rect(x, y, ancho, alto)
+        for indice, nombre in enumerate(self.nombres_personajes):
+            columna = indice % columnas
+            fila = indice // columnas
+            rects[nombre] = pygame.Rect(
+                x0 + columna * (ancho + espacio),
+                y0 + fila * (alto + espacio),
+                ancho,
+                alto,
+            )
 
         return rects
+
+    def _crear_rects_slots(self):
+        panel = self.rect_panel_equipo
+        espacio = 10
+        alto_slot = max(54, (panel.height - 148) // self.max_equipo)
+        y0 = panel.y + 58
+        return [
+            pygame.Rect(
+                panel.x + 12,
+                y0 + indice * (alto_slot + espacio),
+                panel.width - 24,
+                alto_slot,
+            )
+            for indice in range(self.max_equipo)
+        ]
+
+    def _rect_barra_inferior(self):
+        return pygame.Rect(
+            20,
+            self.pantalla_alto - 72 - 14,
+            self.pantalla_ancho - 40,
+            72,
+        )
 
     def _dibujar_inicio(self):
         titulo = self.fuente_titulo.render("South Street Tactics", True, (25, 45, 65))
         aviso = self.fuente_aviso.render(
-            "Pulsa cualquier tecla para empezar",
+            "Pulsa cualquier botón para jugar",
             True,
             (40, 40, 40),
         )
@@ -409,32 +588,6 @@ class Juego:
             ),
         )
 
-    def _dibujar_menu(self):
-        datos = ESCENARIOS[self.indice_escenario]
-        centro_x = self.pantalla_ancho // 2
-        centro_y = self.pantalla_alto // 2
-
-        titulo = self.fuente_titulo.render("MENÚ", True, (25, 45, 65))
-        escenario_txt = self.fuente_texto.render(
-            f"Escenario: {datos['nombre']} "
-            f"({datos['tamano'][0]}x{datos['tamano'][1]})",
-            True,
-            (50, 50, 50),
-        )
-        equipo_txt = self.fuente_texto.render(
-            f"Equipo: {', '.join(self.seleccionados)}",
-            True,
-            (50, 50, 50),
-        )
-
-        self.ventana.blit(titulo, titulo.get_rect(center=(centro_x, centro_y - 170)))
-        self.ventana.blit(escenario_txt, escenario_txt.get_rect(center=(centro_x, centro_y - 120)))
-        self.ventana.blit(equipo_txt, equipo_txt.get_rect(center=(centro_x, centro_y - 85)))
-
-        self.boton_escoger_escenario.render_boton()
-        self.boton_escoger_equipo.render_boton()
-        self.boton_iniciar.render_boton()
-
     def _dibujar_escoger_escenario(self):
         centro_x = self.pantalla_ancho // 2
         titulo = self.fuente_titulo.render("ESCOGER ESCENARIO", True, (25, 45, 65))
@@ -447,18 +600,31 @@ class Juego:
         self.ventana.blit(titulo, titulo.get_rect(center=(centro_x, 45)))
         self.ventana.blit(subtitulo, subtitulo.get_rect(center=(centro_x, 85)))
 
+        raton = pygame.mouse.get_pos()
         for indice, rect in enumerate(self.rects_escenarios):
             datos = ESCENARIOS[indice]
             seleccionado = indice == self.indice_escenario
-            color_fondo = (235, 245, 230) if seleccionado else (245, 246, 240)
-            color_borde = (40, 140, 90) if seleccionado else (90, 100, 90)
+            resaltado = rect.collidepoint(raton)
+            if seleccionado:
+                color_fondo = (235, 245, 230)
+            elif resaltado:
+                color_fondo = (240, 250, 245)
+            else:
+                color_fondo = (245, 246, 240)
+
+            if seleccionado:
+                color_borde = (40, 140, 90)
+            elif resaltado:
+                color_borde = (70, 155, 115)
+            else:
+                color_borde = (90, 100, 90)
 
             pygame.draw.rect(self.ventana, color_fondo, rect, border_radius=10)
             pygame.draw.rect(
                 self.ventana,
                 color_borde,
                 rect,
-                width=4 if seleccionado else 1,
+                width=4 if seleccionado else (3 if resaltado else 1),
                 border_radius=10,
             )
 
@@ -486,7 +652,15 @@ class Juego:
             )
             self._dibujar_miniatura(mini_rect, preview)
 
-        self.boton_volver.render_boton()
+        aviso = self.fuente_pequena.render(
+            "Haz clic en un escenario para continuar  |  ESC: volver al inicio",
+            True,
+            (60, 60, 60),
+        )
+        self.ventana.blit(
+            aviso,
+            aviso.get_rect(center=(centro_x, self.pantalla_alto - 24)),
+        )
 
     def _dibujar_miniatura(self, rect, escenario):
         ancho, alto = escenario.tamano
@@ -514,67 +688,285 @@ class Juego:
 
     def _dibujar_escoger_equipo(self):
         centro_x = self.pantalla_ancho // 2
+        raton = pygame.mouse.get_pos()
+
         titulo = self.fuente_titulo.render("ESCOGER EQUIPO", True, (25, 45, 65))
-        texto_subtitulo = self.mensaje or (
-            f"Elige hasta {self.max_equipo} personajes. "
-            "Dragón, Sacerdote y Arquero tienen movimientos completos de prueba."
+        self.ventana.blit(titulo, titulo.get_rect(center=(centro_x, 32)))
+
+        if self.indice_escenario is not None:
+            datos_escenario = ESCENARIOS[self.indice_escenario]
+            escenario_txt = self.fuente_pequena.render(
+                f"Escenario: {datos_escenario['nombre']} "
+                f"({datos_escenario['tamano'][0]}x{datos_escenario['tamano'][1]})",
+                True,
+                (50, 70, 85),
+            )
+            self.ventana.blit(
+                escenario_txt,
+                escenario_txt.get_rect(center=(centro_x, 64)),
+            )
+
+        texto_ayuda = self.mensaje or (
+            f"Elige {self.max_equipo} personajes. Para cambiar uno, selecciona "
+            "su puesto y luego elige el reemplazo."
         )
-        color_subtitulo = (180, 40, 40) if self.mensaje else (60, 60, 60)
-        subtitulo = self.fuente_texto.render(texto_subtitulo, True, color_subtitulo)
+        color_ayuda = (180, 40, 40) if self.mensaje else (60, 60, 60)
+        if self.mensaje and (
+            self.mensaje.startswith("Equipo completo")
+            or "reemplaza a" in self.mensaje
+        ):
+            color_ayuda = (30, 120, 60)
+        ayuda = self.fuente_pequena.render(texto_ayuda, True, color_ayuda)
+        self.ventana.blit(ayuda, ayuda.get_rect(center=(centro_x, 90)))
 
-        self.ventana.blit(titulo, titulo.get_rect(center=(centro_x, 45)))
-        self.ventana.blit(subtitulo, subtitulo.get_rect(center=(centro_x, 85)))
-
-        for columna, categoria in enumerate(CATEGORIAS):
+        for nombre in self.nombres_personajes:
+            rect = self.rects_personajes[nombre]
+            datos = PERSONAJES[nombre]
+            categoria = datos["categoria"]
             color_categoria = COLORES_CATEGORIA[categoria]
-            primer_rect = self.rects_personajes[self.categorias[categoria][0]]
-            etiqueta = self.fuente_mini.render(categoria, True, color_categoria)
-            self.ventana.blit(etiqueta, etiqueta.get_rect(center=(primer_rect.centerx, 100)))
 
-            for nombre in self.categorias[categoria]:
-                rect = self.rects_personajes[nombre]
-                seleccionado = nombre in self.seleccionados
-                color_fondo = (235, 245, 230) if seleccionado else (245, 246, 240)
-                color_borde = (40, 140, 90) if seleccionado else (90, 100, 90)
+            indice_equipo = self._indice_en_equipo(nombre)
+            seleccionado = indice_equipo is not None
+            es_activo = seleccionado and self.slot_activo == indice_equipo
+            resaltado = nombre == self.personaje_resaltado or rect.collidepoint(raton)
 
-                pygame.draw.rect(self.ventana, color_fondo, rect, border_radius=8)
-                pygame.draw.rect(
+            if es_activo:
+                color_fondo = (255, 235, 220)
+                color_borde = (210, 100, 35)
+                grosor_borde = 4
+            elif seleccionado:
+                color_fondo = (228, 244, 232)
+                color_borde = (40, 140, 90)
+                grosor_borde = 3
+            elif resaltado:
+                color_fondo = (235, 246, 252)
+                color_borde = color_categoria
+                grosor_borde = 3
+            else:
+                color_fondo = (247, 248, 242)
+                color_borde = (100, 110, 100)
+                grosor_borde = 1
+
+            pygame.draw.rect(self.ventana, color_fondo, rect, border_radius=8)
+            pygame.draw.rect(
+                self.ventana,
+                color_borde,
+                rect,
+                width=grosor_borde,
+                border_radius=8,
+            )
+            pygame.draw.rect(
+                self.ventana,
+                color_categoria,
+                (rect.x + 1, rect.y + 10, 6, rect.height - 20),
+                border_radius=3,
+            )
+
+            fuente_nombre = self.fuente_pequena
+            if fuente_nombre.size(nombre)[0] > rect.width - 32:
+                fuente_nombre = self.fuente_mini
+            nombre_txt = fuente_nombre.render(nombre, True, (25, 45, 65))
+            self.ventana.blit(nombre_txt, (rect.x + 14, rect.y + 10))
+
+            categoria_txt = self.fuente_mini.render(
+                categoria, True, color_categoria
+            )
+            self.ventana.blit(categoria_txt, (rect.x + 14, rect.y + 34))
+
+            stats_1 = self.fuente_mini.render(
+                f"V{datos['p_vida']}  D{datos['p_defensa']}",
+                True,
+                (60, 60, 60),
+            )
+            stats_2 = self.fuente_mini.render(
+                f"A{datos['p_ataque']}  R{datos['p_rango']}  "
+                f"Vel{datos['p_velocidad']}",
+                True,
+                (60, 60, 60),
+            )
+            self.ventana.blit(stats_1, (rect.x + 14, rect.y + 58))
+            self.ventana.blit(stats_2, (rect.x + 14, rect.y + 78))
+
+            if seleccionado:
+                color_badge = (210, 100, 35) if es_activo else (40, 140, 90)
+                pygame.draw.circle(
                     self.ventana,
-                    color_borde,
-                    rect,
-                    width=3 if seleccionado else 1,
-                    border_radius=8,
+                    color_badge,
+                    (rect.right - 16, rect.y + 16),
+                    12,
                 )
-                pygame.draw.rect(
-                    self.ventana,
-                    color_categoria,
-                    (rect.x + 1, rect.y + 10, 6, rect.height - 20),
-                    border_radius=3,
+                badge = self.fuente_mini.render(
+                    str(indice_equipo + 1), True, (255, 255, 255)
+                )
+                self.ventana.blit(
+                    badge,
+                    badge.get_rect(center=(rect.right - 16, rect.y + 16)),
                 )
 
-                nombre_txt = self.fuente_pequena.render(nombre, True, (25, 45, 65))
-                self.ventana.blit(nombre_txt, (rect.x + 16, rect.y + 8))
+        # Barra inferior con el personaje resaltado
+        barra = self._rect_barra_inferior()
+        pygame.draw.rect(self.ventana, (242, 247, 250), barra, border_radius=10)
+        pygame.draw.rect(
+            self.ventana, (80, 100, 115), barra, width=2, border_radius=10
+        )
 
-                datos = PERSONAJES[nombre]
-                stats = self.fuente_mini.render(
-                    f"V{datos['p_vida']} D{datos['p_defensa']} "
-                    f"A{datos['p_ataque']} R{datos['p_rango']} "
-                    f"Vel{datos['p_velocidad']}",
-                    True,
-                    (60, 60, 60),
-                )
-                self.ventana.blit(stats, (rect.x + 16, rect.y + 40))
+        if self.personaje_resaltado is not None:
+            datos = PERSONAJES[self.personaje_resaltado]
+            categoria = datos["categoria"]
+            color_categoria = COLORES_CATEGORIA[categoria]
+            pygame.draw.rect(
+                self.ventana,
+                color_categoria,
+                (barra.x + 10, barra.y + 10, 8, barra.height - 20),
+                border_radius=4,
+            )
 
-        equipo_txt = self.fuente_pequena.render(
-            f"Equipo ({len(self.seleccionados)}/{self.max_equipo}): "
-            f"{', '.join(self.seleccionados)}",
-            True,
-            (30, 30, 30),
+            nombre_txt = self.fuente_aviso.render(
+                self.personaje_resaltado, True, (25, 45, 65)
+            )
+            self.ventana.blit(nombre_txt, (barra.x + 28, barra.y + 8))
+
+            indice_equipo = self._indice_en_equipo(self.personaje_resaltado)
+            if indice_equipo is not None:
+                puesto_txt = f"Puesto {indice_equipo + 1}"
+                if indice_equipo == 0:
+                    puesto_txt += " | Líder"
+            else:
+                puesto_txt = "Sin seleccionar"
+            categoria_txt = self.fuente_pequena.render(
+                f"{categoria}  |  {puesto_txt}",
+                True,
+                color_categoria,
+            )
+            self.ventana.blit(categoria_txt, (barra.x + 28, barra.y + 38))
+
+            stats_txt = self.fuente_mini.render(
+                f"Vida {datos['p_vida']}  Defensa {datos['p_defensa']}  "
+                f"Ataque {datos['p_ataque']}  Rango {datos['p_rango']}  "
+                f"Velocidad {datos['p_velocidad']}",
+                True,
+                (60, 60, 60),
+            )
+            self.ventana.blit(stats_txt, (barra.x + 28, barra.y + 54))
+        else:
+            ayuda_barra = self.fuente_pequena.render(
+                "Pasa el cursor sobre un personaje para ver su nombre y estadísticas.",
+                True,
+                (80, 90, 100),
+            )
+            self.ventana.blit(
+                ayuda_barra,
+                ayuda_barra.get_rect(center=(barra.centerx, barra.centery)),
+            )
+
+        esc_txt = self.fuente_mini.render(
+            "ESC: volver a escenarios", True, (90, 100, 110)
         )
         self.ventana.blit(
-            equipo_txt, equipo_txt.get_rect(center=(centro_x, self.pantalla_alto - 85))
+            esc_txt,
+            esc_txt.get_rect(
+                bottomright=(barra.right - 12, barra.bottom - 8)
+            ),
         )
-        self.boton_volver.render_boton()
+
+        # Panel derecho con los 3 puestos y el botón de inicio
+        panel = self.rect_panel_equipo
+        pygame.draw.rect(self.ventana, (242, 247, 250), panel, border_radius=10)
+        pygame.draw.rect(
+            self.ventana, (80, 100, 115), panel, width=2, border_radius=10
+        )
+
+        titulo_panel = self.fuente_texto.render("TU EQUIPO", True, (25, 45, 65))
+        self.ventana.blit(titulo_panel, (panel.x + 14, panel.y + 12))
+
+        seleccionados = sum(1 for nombre in self.slots_equipo if nombre is not None)
+        estado_panel = self.fuente_mini.render(
+            f"{seleccionados}/{self.max_equipo} seleccionados",
+            True,
+            (60, 70, 80),
+        )
+        self.ventana.blit(estado_panel, (panel.x + 14, panel.y + 36))
+
+        for indice, rect in enumerate(self.rects_slots):
+            nombre = self.slots_equipo[indice]
+            activo = self.slot_activo == indice
+            resaltado_slot = rect.collidepoint(raton)
+
+            if nombre is None:
+                color_fondo = (232, 236, 240)
+                color_borde = (170, 180, 190)
+                color_texto = (115, 125, 135)
+                texto_nombre = "Vacío"
+                texto_categoria = "Elige un personaje"
+            else:
+                datos = PERSONAJES[nombre]
+                color_categoria = COLORES_CATEGORIA[datos["categoria"]]
+                if activo:
+                    color_fondo = (255, 235, 220)
+                    color_borde = (210, 100, 35)
+                else:
+                    color_fondo = (228, 244, 232) if resaltado_slot else (238, 246, 240)
+                    color_borde = color_categoria
+                color_texto = (25, 45, 65)
+                texto_nombre = nombre
+                texto_categoria = datos["categoria"]
+
+            pygame.draw.rect(self.ventana, color_fondo, rect, border_radius=8)
+            pygame.draw.rect(
+                self.ventana,
+                color_borde,
+                rect,
+                width=3 if activo else 1,
+                border_radius=8,
+            )
+
+            pygame.draw.circle(
+                self.ventana,
+                color_borde,
+                (rect.x + 20, rect.centery),
+                13,
+            )
+            numero = self.fuente_mini.render(str(indice + 1), True, (255, 255, 255))
+            self.ventana.blit(
+                numero,
+                numero.get_rect(center=(rect.x + 20, rect.centery)),
+            )
+
+            fuente_slot = self.fuente_pequena
+            if fuente_slot.size(texto_nombre)[0] > rect.width - 54:
+                fuente_slot = self.fuente_mini
+            nombre_txt = fuente_slot.render(texto_nombre, True, color_texto)
+            self.ventana.blit(nombre_txt, (rect.x + 42, rect.y + 12))
+
+            categoria_txt = self.fuente_mini.render(
+                texto_categoria, True, color_borde if nombre else (130, 140, 150)
+            )
+            self.ventana.blit(categoria_txt, (rect.x + 42, rect.y + 40))
+
+            if indice == 0 and nombre is not None:
+                lider_txt = self.fuente_mini.render("LÍDER", True, (210, 140, 30))
+                self.ventana.blit(
+                    lider_txt,
+                    lider_txt.get_rect(
+                        topright=(rect.right - 8, rect.y + 8)
+                    ),
+                )
+
+        if self._equipo_completo():
+            self.boton_iniciar_combate.render_boton()
+        else:
+            faltan = self.max_equipo - seleccionados
+            aviso_panel = self.fuente_pequena.render(
+                f"Elige {faltan} personaje{'s' if faltan != 1 else ''} más",
+                True,
+                (90, 100, 110),
+            )
+            self.ventana.blit(
+                aviso_panel,
+                aviso_panel.get_rect(
+                    center=(panel.centerx, panel.bottom - 38)
+                ),
+            )
 
     def _dibujar_escenario(self):
         ancho, alto = self.escenario.tamano
@@ -833,7 +1225,7 @@ class Juego:
     def _dibujar_colocacion(self):
         centro_x = self.pantalla_ancho // 2
         titulo = self.fuente_aviso.render(
-            f"FASE DE DESPLIEGUE - {self.escenario.nombre} (ESC para volver al menú)",
+            f"FASE DE DESPLIEGUE - {self.escenario.nombre} (ESC: escenarios)",
             True,
             (25, 45, 65),
         )
@@ -853,7 +1245,7 @@ class Juego:
             else "Combate"
         )
         titulo = self.fuente_aviso.render(
-            f"{self.escenario.nombre} | {turno_str} (ESC para salir)",
+            f"{self.escenario.nombre} | {turno_str} (ESC: escenarios)",
             True,
             (25, 45, 65),
         )
@@ -891,15 +1283,13 @@ class Juego:
         self.ventana.blit(titulo, titulo.get_rect(center=(centro_x, centro_y - 80)))
         self.ventana.blit(subtitulo, subtitulo.get_rect(center=(centro_x, centro_y - 20)))
         self.ventana.blit(resumen, resumen.get_rect(center=(centro_x, centro_y + 30)))
-        self.boton_volver.render_boton()
+        self.boton_volver_escenarios.render_boton()
 
     def renderizacion(self):
         self.ventana.fill((150, 220, 230))
 
         if self.estado == "inicio":
             self._dibujar_inicio()
-        elif self.estado == "menu":
-            self._dibujar_menu()
         elif self.estado == "escoger_escenario":
             self._dibujar_escoger_escenario()
         elif self.estado == "escoger_equipo":
