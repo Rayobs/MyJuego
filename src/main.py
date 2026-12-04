@@ -1,4 +1,6 @@
 import sys
+from pathlib import Path
+
 import pygame
 
 from CatalogoEscenarios import ESCENARIOS, crear_escenarios
@@ -19,6 +21,11 @@ COLORES_CATEGORIA = {
     "Daño (distancia)": (140, 80, 170),
 }
 
+CATEGORIAS_CORTAS = {
+    "Daño (melee)": "Melee",
+    "Daño (distancia)": "Dist.",
+}
+
 COLORES_OBSTACULO = {
     "roca": (105, 105, 105),
     "muro": (75, 75, 85),
@@ -28,6 +35,25 @@ COLORES_OBSTACULO = {
     "barril": (170, 90, 50),
     "escombro": (120, 100, 80),
     "trampa": (185, 140, 40),
+}
+
+DIR_RECURSOS = Path(__file__).resolve().parent / "recursos"
+
+# (sprite completo, cara) dentro de src/recursos y src/recursos/caras
+ARCHIVOS_PERSONAJE = {
+    "Dragón": ("dragon.png", "dragon_f.png"),
+    "Paladín": ("paladin.png", "paladin_f.png"),
+    "Guardián (BotW)": ("guardian.png", "guardian_f.png"),
+    "Sacerdote": ("sacerdote.png", "sacerdote_f.png"),
+    "Bardo": ("bardo.png", "bardo_f.png"),
+    "Trampero": ("trampero.png", "trampero_f.png"),
+    "Velocista": ("velocista.png", "velocista_f.png"),
+    "Bárbaro": ("barbaro.png", "barbaro_f.png"),
+    "Asesino": ("asesino.png", "asesino_f.png"),
+    "Luchador": ("luchador.png", "luchador_f.png"),
+    "Arquero": ("arquero.png", "arquero_f.png"),
+    "Mago": ("mago.png", "mago_f.png"),
+    "Ciborg": ("cyborg.png", "cyborg_f.png"),
 }
 
 
@@ -81,6 +107,13 @@ class Juego:
         self.fuente_texto = pygame.font.SysFont(None, 26)
         self.fuente_pequena = pygame.font.SysFont(None, 21)
         self.fuente_mini = pygame.font.SysFont(None, 16)
+
+        self.caras_personajes = {}
+        self.sprites_personajes = {}
+        self._cache_caras = {}
+        self._cache_sprites = {}
+        self.logo_titulo = None
+        self._cargar_recursos_visuales()
 
         self.categorias = personajes_por_categoria()
         self.nombres_personajes = [
@@ -146,6 +179,117 @@ class Juego:
             alto=40,
             color_normal=(90, 105, 120),
         )
+
+    def _cargar_imagen(self, ruta):
+        try:
+            return pygame.image.load(str(ruta))
+        except (pygame.error, OSError):
+            return None
+
+    def _recortar_transparente(self, superficie):
+        rect = superficie.get_bounding_rect(min_alpha=1)
+        if rect.width <= 0 or rect.height <= 0:
+            return superficie
+        if rect.size == superficie.get_size():
+            return superficie
+        return superficie.subsurface(rect).copy()
+
+    def _escalar_ajustado(self, superficie, ancho_max, alto_max):
+        ancho, alto = superficie.get_size()
+        if ancho <= 0 or alto <= 0 or ancho_max <= 0 or alto_max <= 0:
+            return superficie
+
+        factor = min(ancho_max / ancho, alto_max / alto)
+        nuevo_ancho = max(1, int(round(ancho * factor)))
+        nuevo_alto = max(1, int(round(alto * factor)))
+        if (nuevo_ancho, nuevo_alto) == (ancho, alto):
+            return superficie
+        return pygame.transform.smoothscale(
+            superficie, (nuevo_ancho, nuevo_alto)
+        )
+
+    def _cargar_recursos_visuales(self):
+        for nombre, (_, archivo_cara) in ARCHIVOS_PERSONAJE.items():
+            imagen = self._cargar_imagen(
+                DIR_RECURSOS / "caras" / archivo_cara
+            )
+            if imagen is None:
+                continue
+            imagen = imagen.convert_alpha()
+            imagen = self._recortar_transparente(imagen)
+            self.caras_personajes[nombre] = self._escalar_ajustado(
+                imagen, 256, 256
+            )
+
+        ruta_logo = DIR_RECURSOS / "titulo.jpeg"
+        logo = self._cargar_imagen(ruta_logo)
+        if logo is None:
+            return
+
+        logo = logo.convert()
+        mascara = pygame.mask.from_threshold(
+            logo, (255, 255, 255), (18, 18, 18, 255)
+        )
+        mascara.invert()
+        rectangulos = mascara.get_bounding_rects()
+        if rectangulos:
+            contenido = max(rectangulos, key=lambda r: r.width * r.height)
+            if contenido.width > 0 and contenido.height > 0:
+                logo = logo.subsurface(contenido).copy()
+
+        self.logo_titulo = self._escalar_ajustado(
+            logo,
+            int(self.pantalla_ancho * 0.68),
+            int(self.pantalla_alto * 0.44),
+        )
+
+    def _cara_personaje(self, nombre, lado):
+        clave = (nombre, lado)
+        if clave not in self._cache_caras:
+            cara = self.caras_personajes.get(nombre)
+            if cara is None:
+                self._cache_caras[clave] = None
+            else:
+                self._cache_caras[clave] = self._escalar_ajustado(
+                    cara, lado, lado
+                )
+        return self._cache_caras[clave]
+
+    def _sprite_personaje(self, nombre, ancho_max, alto_max):
+        clave = (nombre, ancho_max, alto_max)
+        if clave not in self._cache_sprites:
+            sprite = self.sprites_personajes.get(nombre)
+            if sprite is None:
+                archivos = ARCHIVOS_PERSONAJE.get(nombre)
+                if archivos is None:
+                    self._cache_sprites[clave] = None
+                    return None
+
+                imagen = self._cargar_imagen(DIR_RECURSOS / archivos[0])
+                if imagen is None:
+                    self._cache_sprites[clave] = None
+                    return None
+
+                imagen = imagen.convert_alpha()
+                imagen = self._recortar_transparente(imagen)
+                sprite = self._escalar_ajustado(imagen, 512, 512)
+                self.sprites_personajes[nombre] = sprite
+
+            self._cache_sprites[clave] = self._escalar_ajustado(
+                sprite, ancho_max, alto_max
+            )
+        return self._cache_sprites[clave]
+
+    def _texto_ajustado(self, texto, fuente, color, ancho_max):
+        if fuente.size(texto)[0] <= ancho_max:
+            return fuente.render(texto, True, color)
+
+        recortado = texto
+        while recortado and fuente.size(recortado + "…")[0] > ancho_max:
+            recortado = recortado[:-1]
+        if not recortado:
+            recortado = "…"
+        return fuente.render(recortado + "…", True, color)
 
     def arrancarJuego(self):
         while not self.salir:
@@ -569,23 +713,56 @@ class Juego:
         )
 
     def _dibujar_inicio(self):
-        titulo = self.fuente_titulo.render("South Street Tactics", True, (25, 45, 65))
+        centro_x = self.pantalla_ancho // 2
         aviso = self.fuente_aviso.render(
             "Pulsa cualquier botón para jugar",
             True,
             (40, 40, 40),
         )
-        self.ventana.blit(
-            titulo,
-            titulo.get_rect(
-                center=(self.pantalla_ancho // 2, self.pantalla_alto // 2 - 35)
-            ),
-        )
+
+        if self.logo_titulo is not None:
+            tarjeta = self.logo_titulo.get_rect()
+            tarjeta.inflate_ip(56, 44)
+            tarjeta.center = (centro_x, int(self.pantalla_alto * 0.40))
+            if tarjeta.top < 18:
+                tarjeta.top = 18
+
+            sombra = tarjeta.move(0, 7)
+            pygame.draw.rect(
+                self.ventana, (110, 165, 175), sombra, border_radius=20
+            )
+            pygame.draw.rect(
+                self.ventana, (255, 255, 255), tarjeta, border_radius=20
+            )
+            pygame.draw.rect(
+                self.ventana,
+                (215, 225, 230),
+                tarjeta,
+                width=2,
+                border_radius=20,
+            )
+            self.ventana.blit(
+                self.logo_titulo,
+                self.logo_titulo.get_rect(center=tarjeta.center),
+            )
+            aviso_y = min(
+                tarjeta.bottom + 52, self.pantalla_alto - 28
+            )
+        else:
+            titulo = self.fuente_titulo.render(
+                "South Street Tactics", True, (25, 45, 65)
+            )
+            self.ventana.blit(
+                titulo,
+                titulo.get_rect(
+                    center=(centro_x, self.pantalla_alto // 2 - 35)
+                ),
+            )
+            aviso_y = self.pantalla_alto // 2 + 25
+
         self.ventana.blit(
             aviso,
-            aviso.get_rect(
-                center=(self.pantalla_ancho // 2, self.pantalla_alto // 2 + 25)
-            ),
+            aviso.get_rect(center=(centro_x, aviso_y)),
         )
 
     def _dibujar_escoger_escenario(self):
@@ -762,30 +939,129 @@ class Juego:
                 border_radius=3,
             )
 
-            fuente_nombre = self.fuente_pequena
-            if fuente_nombre.size(nombre)[0] > rect.width - 32:
-                fuente_nombre = self.fuente_mini
-            nombre_txt = fuente_nombre.render(nombre, True, (25, 45, 65))
-            self.ventana.blit(nombre_txt, (rect.x + 14, rect.y + 10))
+            es_ancha = rect.width >= 230
+            if es_ancha:
+                lado_cara = max(
+                    60,
+                    min(rect.height - 36, int(rect.width * 0.42)),
+                )
+                cara_box = pygame.Rect(
+                    rect.x + 12,
+                    rect.y + (rect.height - lado_cara) // 2,
+                    lado_cara,
+                    lado_cara,
+                )
+                texto_x = cara_box.right + 16
+                ancho_texto = rect.right - 12 - texto_x
+                if seleccionado:
+                    ancho_texto -= 28
+                fuente_nombre = self.fuente_texto
+                if fuente_nombre.size(nombre)[0] > ancho_texto:
+                    fuente_nombre = self.fuente_pequena
+                if fuente_nombre.size(nombre)[0] > ancho_texto:
+                    fuente_nombre = self.fuente_mini
+                nombre_y = rect.y + 18
+                categoria_pos = (texto_x, rect.y + 52)
+                stats_x = texto_x
+                stats_ancho = ancho_texto
+                stats_y1 = rect.y + rect.height // 2 + 8
+                stats_y2 = stats_y1 + 26
+                mostrar_stats = True
+            else:
+                lado_cara = max(
+                    28,
+                    min(72, rect.height - 68, rect.width - 24),
+                )
+                cara_box = pygame.Rect(
+                    rect.x + 8,
+                    rect.y + 29,
+                    lado_cara,
+                    lado_cara,
+                )
+                texto_x = rect.x + 14
+                ancho_texto = rect.width - 22
+                if seleccionado:
+                    ancho_texto -= 28
+                fuente_nombre = self.fuente_pequena
+                if fuente_nombre.size(nombre)[0] > ancho_texto:
+                    fuente_nombre = self.fuente_mini
+                nombre_y = rect.y + 5
+                categoria_pos = (cara_box.right + 8, rect.y + 32)
+                stats_x = rect.x + 10
+                stats_ancho = rect.width - 20
+                stats_y1 = rect.bottom - 34
+                stats_y2 = rect.bottom - 18
+                mostrar_stats = rect.height >= 92
 
-            categoria_txt = self.fuente_mini.render(
-                categoria, True, color_categoria
+            nombre_txt = self._texto_ajustado(
+                nombre,
+                fuente_nombre,
+                (25, 45, 65),
+                ancho_texto,
             )
-            self.ventana.blit(categoria_txt, (rect.x + 14, rect.y + 34))
+            self.ventana.blit(nombre_txt, (texto_x, nombre_y))
 
-            stats_1 = self.fuente_mini.render(
-                f"V{datos['p_vida']}  D{datos['p_defensa']}",
-                True,
-                (60, 60, 60),
+            pygame.draw.rect(
+                self.ventana, (252, 253, 250), cara_box, border_radius=8
             )
-            stats_2 = self.fuente_mini.render(
-                f"A{datos['p_ataque']}  R{datos['p_rango']}  "
-                f"Vel{datos['p_velocidad']}",
-                True,
-                (60, 60, 60),
+            pygame.draw.rect(
+                self.ventana,
+                color_categoria,
+                cara_box,
+                width=1,
+                border_radius=8,
             )
-            self.ventana.blit(stats_1, (rect.x + 14, rect.y + 58))
-            self.ventana.blit(stats_2, (rect.x + 14, rect.y + 78))
+            cara = self._cara_personaje(nombre, lado_cara - 6)
+            if cara is not None:
+                self.ventana.blit(
+                    cara, cara.get_rect(center=cara_box.center)
+                )
+            else:
+                pygame.draw.circle(
+                    self.ventana,
+                    color_categoria,
+                    cara_box.center,
+                    max(8, lado_cara // 3),
+                )
+                inicial = self.fuente_pequena.render(
+                    nombre[0].upper(), True, (255, 255, 255)
+                )
+                self.ventana.blit(
+                    inicial, inicial.get_rect(center=cara_box.center)
+                )
+
+            categoria_x, categoria_y = categoria_pos
+            if es_ancha:
+                categoria_ancho = ancho_texto
+            else:
+                categoria_ancho = rect.right - 8 - categoria_x
+            if categoria_ancho > 20:
+                categoria_txt = self._texto_ajustado(
+                    CATEGORIAS_CORTAS.get(categoria, categoria),
+                    self.fuente_mini,
+                    color_categoria,
+                    categoria_ancho,
+                )
+                self.ventana.blit(
+                    categoria_txt, (categoria_x, categoria_y)
+                )
+
+            if mostrar_stats:
+                stats_1 = self._texto_ajustado(
+                    f"V{datos['p_vida']}  D{datos['p_defensa']}",
+                    self.fuente_mini,
+                    (60, 60, 60),
+                    stats_ancho,
+                )
+                stats_2 = self._texto_ajustado(
+                    f"A{datos['p_ataque']}  R{datos['p_rango']}  "
+                    f"Vel{datos['p_velocidad']}",
+                    self.fuente_mini,
+                    (60, 60, 60),
+                    stats_ancho,
+                )
+                self.ventana.blit(stats_1, (stats_x, stats_y1))
+                self.ventana.blit(stats_2, (stats_x, stats_y2))
 
             if seleccionado:
                 color_badge = (210, 100, 35) if es_activo else (40, 140, 90)
@@ -821,10 +1097,43 @@ class Juego:
                 border_radius=4,
             )
 
+            lado_cara = min(56, barra.height - 12)
+            cara_box = pygame.Rect(
+                barra.x + 26,
+                barra.y + (barra.height - lado_cara) // 2,
+                lado_cara,
+                lado_cara,
+            )
+            pygame.draw.rect(
+                self.ventana, (252, 253, 250), cara_box, border_radius=9
+            )
+            pygame.draw.rect(
+                self.ventana,
+                color_categoria,
+                cara_box,
+                width=2,
+                border_radius=9,
+            )
+            cara = self._cara_personaje(
+                self.personaje_resaltado, lado_cara - 8
+            )
+            if cara is not None:
+                self.ventana.blit(
+                    cara, cara.get_rect(center=cara_box.center)
+                )
+            else:
+                pygame.draw.circle(
+                    self.ventana,
+                    color_categoria,
+                    cara_box.center,
+                    max(8, lado_cara // 3),
+                )
+
+            texto_x = cara_box.right + 12
             nombre_txt = self.fuente_aviso.render(
                 self.personaje_resaltado, True, (25, 45, 65)
             )
-            self.ventana.blit(nombre_txt, (barra.x + 28, barra.y + 8))
+            self.ventana.blit(nombre_txt, (texto_x, barra.y + 7))
 
             indice_equipo = self._indice_en_equipo(self.personaje_resaltado)
             if indice_equipo is not None:
@@ -838,7 +1147,7 @@ class Juego:
                 True,
                 color_categoria,
             )
-            self.ventana.blit(categoria_txt, (barra.x + 28, barra.y + 38))
+            self.ventana.blit(categoria_txt, (texto_x, barra.y + 38))
 
             stats_txt = self.fuente_mini.render(
                 f"Vida {datos['p_vida']}  Defensa {datos['p_defensa']}  "
@@ -847,7 +1156,7 @@ class Juego:
                 True,
                 (60, 60, 60),
             )
-            self.ventana.blit(stats_txt, (barra.x + 28, barra.y + 54))
+            self.ventana.blit(stats_txt, (texto_x, barra.y + 54))
         else:
             ayuda_barra = self.fuente_pequena.render(
                 "Pasa el cursor sobre un personaje para ver su nombre y estadísticas.",
@@ -909,7 +1218,9 @@ class Juego:
                     color_borde = color_categoria
                 color_texto = (25, 45, 65)
                 texto_nombre = nombre
-                texto_categoria = datos["categoria"]
+                texto_categoria = CATEGORIAS_CORTAS.get(
+                    datos["categoria"], datos["categoria"]
+                )
 
             pygame.draw.rect(self.ventana, color_fondo, rect, border_radius=8)
             pygame.draw.rect(
@@ -920,28 +1231,90 @@ class Juego:
                 border_radius=8,
             )
 
-            pygame.draw.circle(
-                self.ventana,
-                color_borde,
-                (rect.x + 20, rect.centery),
-                13,
-            )
-            numero = self.fuente_mini.render(str(indice + 1), True, (255, 255, 255))
-            self.ventana.blit(
-                numero,
-                numero.get_rect(center=(rect.x + 20, rect.centery)),
-            )
+            texto_x = rect.x + 42
+            if nombre is not None:
+                lado_cara = max(
+                    40,
+                    min(84, rect.height - 18, rect.width - 110),
+                )
+                cara_box = pygame.Rect(
+                    rect.x + 10,
+                    rect.centery - lado_cara // 2,
+                    lado_cara,
+                    lado_cara,
+                )
+                pygame.draw.rect(
+                    self.ventana,
+                    (252, 253, 250),
+                    cara_box,
+                    border_radius=8,
+                )
+                pygame.draw.rect(
+                    self.ventana,
+                    color_borde,
+                    cara_box,
+                    width=1,
+                    border_radius=8,
+                )
+                cara = self._cara_personaje(nombre, lado_cara - 8)
+                if cara is not None:
+                    self.ventana.blit(
+                        cara, cara.get_rect(center=cara_box.center)
+                    )
 
+                pygame.draw.circle(
+                    self.ventana,
+                    color_borde,
+                    (cara_box.x + 8, cara_box.y + 8),
+                    11,
+                )
+                numero = self.fuente_mini.render(
+                    str(indice + 1), True, (255, 255, 255)
+                )
+                self.ventana.blit(
+                    numero,
+                    numero.get_rect(
+                        center=(cara_box.x + 8, cara_box.y + 8)
+                    ),
+                )
+                texto_x = cara_box.right + 10
+            else:
+                pygame.draw.circle(
+                    self.ventana,
+                    color_borde,
+                    (rect.x + 20, rect.centery),
+                    13,
+                )
+                numero = self.fuente_mini.render(
+                    str(indice + 1), True, (255, 255, 255)
+                )
+                self.ventana.blit(
+                    numero,
+                    numero.get_rect(center=(rect.x + 20, rect.centery)),
+                )
+
+            ancho_nombre = rect.right - 8 - texto_x
+            if indice == 0 and nombre is not None:
+                ancho_nombre -= 36
             fuente_slot = self.fuente_pequena
-            if fuente_slot.size(texto_nombre)[0] > rect.width - 54:
+            if fuente_slot.size(texto_nombre)[0] > ancho_nombre:
                 fuente_slot = self.fuente_mini
-            nombre_txt = fuente_slot.render(texto_nombre, True, color_texto)
-            self.ventana.blit(nombre_txt, (rect.x + 42, rect.y + 12))
-
-            categoria_txt = self.fuente_mini.render(
-                texto_categoria, True, color_borde if nombre else (130, 140, 150)
+            nombre_txt = self._texto_ajustado(
+                texto_nombre, fuente_slot, color_texto, ancho_nombre
             )
-            self.ventana.blit(categoria_txt, (rect.x + 42, rect.y + 40))
+            self.ventana.blit(
+                nombre_txt, (texto_x, rect.centery - 24)
+            )
+
+            categoria_txt = self._texto_ajustado(
+                texto_categoria,
+                self.fuente_mini,
+                color_borde if nombre else (130, 140, 150),
+                rect.right - 8 - texto_x,
+            )
+            self.ventana.blit(
+                categoria_txt, (texto_x, rect.centery + 4)
+            )
 
             if indice == 0 and nombre is not None:
                 lider_txt = self.fuente_mini.render("LÍDER", True, (210, 140, 30))
@@ -1069,7 +1442,6 @@ class Juego:
                 p = casilla.personaje
                 color_personaje = COLORES_CATEGORIA.get(p.categoria, (40, 140, 90))
                 escala = getattr(p, "factor_tamano", 1.0)
-                radio = max(6, int((tam_casilla // 3) * escala))
 
                 color_aro = (
                     (255, 215, 0)
@@ -1080,14 +1452,48 @@ class Juego:
                         else (210, 45, 45)
                     )
                 )
-                pygame.draw.circle(self.ventana, color_aro, rect.center, radio + 3)
-                pygame.draw.circle(self.ventana, color_personaje, rect.center, radio)
 
-                if tam_casilla >= 32:
-                    inicial = self.fuente_pequena.render(
-                        p.nombre[0].upper(), True, (255, 255, 255)
+                base = pygame.Rect(
+                    0,
+                    0,
+                    max(10, int(rect.width * 0.62)),
+                    max(4, int(rect.height * 0.13)),
+                )
+                base.midbottom = (
+                    rect.centerx,
+                    rect.bottom - max(2, rect.height // 12),
+                )
+                pygame.draw.ellipse(
+                    self.ventana, color_aro, base.inflate(6, 4)
+                )
+                pygame.draw.ellipse(self.ventana, color_aro, base)
+                pygame.draw.ellipse(
+                    self.ventana, (25, 35, 45), base, width=1
+                )
+
+                sprite = self._sprite_personaje(
+                    p.nombre,
+                    max(8, rect.width - 6),
+                    max(8, int(rect.height * 0.84 * escala)),
+                )
+                if sprite is not None:
+                    sprite_rect = sprite.get_rect(
+                        midbottom=(rect.centerx, base.bottom)
                     )
-                    self.ventana.blit(inicial, inicial.get_rect(center=rect.center))
+                    self.ventana.blit(sprite, sprite_rect)
+                else:
+                    radio = max(6, int((tam_casilla // 3) * escala))
+                    pygame.draw.circle(
+                        self.ventana, color_personaje, rect.center, radio
+                    )
+                    if tam_casilla >= 32:
+                        inicial = self.fuente_pequena.render(
+                            p.nombre[0].upper(), True, (255, 255, 255)
+                        )
+                        self.ventana.blit(
+                            inicial,
+                            inicial.get_rect(center=rect.center),
+                        )
 
                 barra_w = tam_casilla - 8
                 ratio_vida = max(0.0, p.p_vida / max(1, p.p_vida_max))
