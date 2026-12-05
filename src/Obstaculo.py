@@ -4,7 +4,6 @@ class Obstaculo:
         tipo,
         casillas,
         dano,
-        reglas_bloqueo,
         destructible,
         escenario,
         vida=50,
@@ -18,7 +17,6 @@ class Obstaculo:
         self.tipo = tipo
         self.casillas = list(casillas)
         self.dano = dano
-        self.reglas_bloqueo = reglas_bloqueo
         self.destructible = destructible
         self.es_trampa = es_trampa
         self.vida = vida if destructible else None

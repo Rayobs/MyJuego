@@ -1,6 +1,5 @@
 import sys
 from pathlib import Path
-
 import pygame
 
 from CatalogoEscenarios import ESCENARIOS, crear_escenarios
@@ -39,7 +38,6 @@ COLORES_OBSTACULO = {
 
 DIR_RECURSOS = Path(__file__).resolve().parent / "recursos"
 
-# (sprite completo, cara) dentro de src/recursos y src/recursos/caras
 ARCHIVOS_PERSONAJE = {
     "Dragón": ("dragon.png", "dragon_f.png"),
     "Paladín": ("paladin.png", "paladin_f.png"),
@@ -350,7 +348,7 @@ class Juego:
 
                 elif self.estado == "fin_partida":
                     if self.boton_volver_escenarios.pulsado(pos):
-                        self._volver_a_escenarios(limpiar_equipo=True)
+                        self._volver_a_escenarios()
 
             elif event.type == pygame.MOUSEMOTION:
                 if self.estado == "escoger_equipo":
@@ -365,7 +363,7 @@ class Juego:
                     elif self.estado == "escoger_equipo":
                         self._entrar_seleccion_escenario()
                     elif self.estado in ("jugando", "colocacion", "fin_partida"):
-                        self._volver_a_escenarios(limpiar_equipo=True)
+                        self._volver_a_escenarios()
                 elif self.estado == "escoger_equipo" and event.key in (
                     pygame.K_RETURN,
                     pygame.K_KP_ENTER,
@@ -498,11 +496,10 @@ class Juego:
         self.personaje_resaltado = None
         self.mensaje = ""
 
-    def _volver_a_escenarios(self, limpiar_equipo=False):
+    def _volver_a_escenarios(self):
         self.activo = False
         self.estado = "escoger_escenario"
         self.escenario = None
-        self.equipo_actual = None
         self.gestor_combate = None
         self.fin_partida = None
         self.inicio_partida = InicioPartida()
@@ -510,12 +507,7 @@ class Juego:
         self.rects_movimientos = []
         self.temporizador_ia = 0.0
         self.indice_escenario = None
-        self.slot_activo = None
-        self.personaje_resaltado = None
-        self.mensaje = ""
-
-        if limpiar_equipo:
-            self._reiniciar_seleccion_equipo()
+        self._reiniciar_seleccion_equipo()
 
     def _iniciar_partida(self):
         if self.indice_escenario is None:
@@ -533,7 +525,6 @@ class Juego:
             self.indice_escenario, nombres
         )
         self.escenario = self.inicio_partida.escenario
-        self.equipo_actual = self.inicio_partida.equipo_jugador
         self.fin_partida = None
         self.gestor_combate = None
         self.rects_casillas = {}
@@ -1404,7 +1395,7 @@ class Juego:
 
             pygame.draw.rect(self.ventana, color_base, rect)
 
-            if getattr(casilla, "aviso_caida", False):
+            if casilla.aviso_caida:
                 pygame.draw.rect(self.ventana, (220, 45, 45), rect, width=3)
             else:
                 pygame.draw.rect(self.ventana, (90, 100, 90), rect, width=1)
@@ -1413,7 +1404,7 @@ class Juego:
                 color_obstaculo = COLORES_OBSTACULO.get(
                     casilla.obstaculo.tipo, (105, 105, 105)
                 )
-                if getattr(casilla.obstaculo, "es_trampa", False):
+                if casilla.obstaculo.es_trampa:
                     puntos = [
                         (rect.centerx, rect.top + 6),
                         (rect.right - 6, rect.centery),
@@ -1440,8 +1431,7 @@ class Juego:
 
             if casilla.personaje is not None:
                 p = casilla.personaje
-                color_personaje = COLORES_CATEGORIA.get(p.categoria, (40, 140, 90))
-                escala = getattr(p, "factor_tamano", 1.0)
+                escala = p.factor_tamano
 
                 color_aro = (
                     (255, 215, 0)
@@ -1466,7 +1456,6 @@ class Juego:
                 pygame.draw.ellipse(
                     self.ventana, color_aro, base.inflate(6, 4)
                 )
-                pygame.draw.ellipse(self.ventana, color_aro, base)
                 pygame.draw.ellipse(
                     self.ventana, (25, 35, 45), base, width=1
                 )
@@ -1482,6 +1471,9 @@ class Juego:
                     )
                     self.ventana.blit(sprite, sprite_rect)
                 else:
+                    color_personaje = COLORES_CATEGORIA.get(
+                        p.categoria, (40, 140, 90)
+                    )
                     radio = max(6, int((tam_casilla // 3) * escala))
                     pygame.draw.circle(
                         self.ventana, color_personaje, rect.center, radio
@@ -1517,9 +1509,10 @@ class Juego:
         if self.gestor_combate is None:
             return
 
+        ancho_activo, alto_activo = self.escenario.dimensiones_activas()
         vuelta_txt = self.fuente_pequena.render(
             f"Vuelta: {self.gestor_combate.vuelta_actual} | "
-            f"Tablero: {self.escenario.dimensiones_activas()[0]}x{self.escenario.dimensiones_activas()[1]}",
+            f"Tablero: {ancho_activo}x{alto_activo}",
             True,
             (50, 70, 85),
         )

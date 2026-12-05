@@ -30,7 +30,7 @@ class SistemaAtaque:
     def calcular_dano(atacante, defensor, movimiento):
         """
         Fórmula exacta:
-          ataque_total = ataque_base + dano_movimiento + buff_ataque
+          ataque_total = ataque_base + dano_movimiento
           defensa_total = defensa_base + buff_defensa
           - Si defensa_total > ataque_total:
               no hace daño al defensor y devuelve la mitad del daño del movimiento
@@ -38,10 +38,7 @@ class SistemaAtaque:
           - En caso contrario:
               dano = ataque_total - defensa_total
         """
-        if movimiento.es_curacion or movimiento.tipo == TipoMovimiento.SOPORTE:
-            return 0, 0
-
-        ataque_total = atacante.p_ataque + movimiento.dano + atacante.buff_ataque
+        ataque_total = atacante.p_ataque + movimiento.dano
         defensa_total = defensor.p_defensa + defensor.buff_defensa
 
         if defensa_total > ataque_total:
@@ -67,9 +64,6 @@ class SistemaAtaque:
         if objetivo is None or not objetivo.esta_vivo():
             return None
         if movimiento.efecto == Efecto.NINGUNO:
-            return None
-
-        if objetivo.invisible and movimiento.total_casillas == 1 and objetivo is not atacante:
             return None
 
         existente = objetivo.obtener_efecto(movimiento.efecto)
@@ -118,7 +112,7 @@ class SistemaAtaque:
             # 1. Obstáculos destructibles
             if casilla.obstaculo is not None and casilla.obstaculo.destructible:
                 if not movimiento.es_curacion and movimiento.dano > 0:
-                    dano_obs = atacante.p_ataque + movimiento.dano + atacante.buff_ataque
+                    dano_obs = atacante.p_ataque + movimiento.dano
                     destruido = casilla.obstaculo.recibir_dano(dano_obs)
                     if destruido:
                         mensajes.append("¡Un obstáculo destructible ha sido destruido!")

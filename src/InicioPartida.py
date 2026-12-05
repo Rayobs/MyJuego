@@ -11,11 +11,9 @@ class InicioPartida:
       + Posiciones de Inicio ()
       + Selección de personaje ()
       + Selección de Escenario ()
-      + Selección Líder ()
     """
 
     def __init__(self):
-        self.indice_escenario = 0
         self.nombres_jugador = ["Dragón", "Sacerdote", "Arquero"]
         self.nombres_ia = []
         self.equipo_jugador = None
@@ -24,12 +22,9 @@ class InicioPartida:
         self.fase_colocacion = False
         self.indice_personaje_colocando = 0
         self.casillas_validas_jugador = []
-        self.casillas_ocupadas_jugador = []
-        self.casillas_ocupadas_ia = []
         self.moneda_ganador = None
 
     def seleccion_escenario(self, indice):
-        self.indice_escenario = indice
         self.escenario = crear_escenario(indice)
         return self.escenario
 
@@ -53,9 +48,6 @@ class InicioPartida:
 
         return self.equipo_jugador, self.equipo_ia
 
-    def seleccion_lider(self, equipo, personaje):
-        equipo.seleccionar_lider(personaje)
-
     def preparar_colocacion(self, indice_escenario, nombres_jugador):
         self.seleccion_escenario(indice_escenario)
         self.seleccion_personaje(nombres_jugador)
@@ -70,8 +62,6 @@ class InicioPartida:
 
         self.fase_colocacion = True
         self.indice_personaje_colocando = 0
-        self.casillas_ocupadas_jugador = []
-        self.casillas_ocupadas_ia = []
 
     def personaje_actual_a_colocar(self):
         if not self.fase_colocacion:
@@ -91,7 +81,6 @@ class InicioPartida:
             return False, "Ya has colocado todos tus personajes."
 
         casilla.ocupar(personaje)
-        self.casillas_ocupadas_jugador.append(casilla)
         self.indice_personaje_colocando += 1
 
         if self.indice_personaje_colocando >= len(self.equipo_jugador.personajes):
@@ -103,11 +92,7 @@ class InicioPartida:
         return True, f"Colocado {personaje.nombre}. Ahora coloca a {siguiente.nombre}."
 
     def posiciones_de_inicio_ia(self):
-        """Comprueba las casillas del jugador y coloca al equipo rival en la mitad derecha."""
-        self.casillas_ocupadas_jugador = [
-            p.casilla for p in self.equipo_jugador.personajes if p.casilla is not None
-        ]
-
+        """Coloca al equipo rival en la mitad derecha."""
         validas_ia = [
             c
             for c in self.escenario.casillas_mitad_vertical("derecha")
@@ -125,12 +110,8 @@ class InicioPartida:
             )
         )
 
-        self.casillas_ocupadas_ia = []
         for personaje, casilla in zip(self.equipo_ia.personajes, validas_ia):
             casilla.ocupar(personaje)
-            self.casillas_ocupadas_ia.append(casilla)
-
-        return self.casillas_ocupadas_ia
 
     def calcular_orden_turnos(self):
         """

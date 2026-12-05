@@ -267,10 +267,6 @@ def crear_personaje(nombre):
     )
 
 
-def crear_personajes():
-    return [crear_personaje(nombre) for nombre in PERSONAJES]
-
-
 def personajes_por_categoria():
     resultado = {categoria: [] for categoria in CATEGORIAS}
     for nombre, datos in PERSONAJES.items():

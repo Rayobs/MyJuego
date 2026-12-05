@@ -31,7 +31,6 @@ class Personaje:
 
         self.equipo = None
         self.casilla = None
-        self.buff_ataque = 0
         self.buff_defensa = 0
         self.factor_tamano = 1.0
         self.invisible = False
@@ -139,9 +138,3 @@ class Personaje:
         if casilla_destino not in alcanzables:
             raise ValueError("La casilla destino está fuera del alcance de movimiento")
         return escenario.mover_personaje_a_casilla(self, casilla_destino)
-
-    def defensa(self):
-        self.buff_defensa += 5
-
-    def especial(self):
-        pass

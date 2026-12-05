@@ -34,7 +34,6 @@ class EfectoDeEstado(InterfazEfectoDeEstado):
         self.dano = dano
         self.duracion = duracion
         self.tipo = tipo if isinstance(tipo, Efecto) else Efecto(tipo)
-        self.personaje = personaje
         self.objetivo_cachondo = objetivo_cachondo
         self.momento = momento  # "inicio" o "fin"
         self.modificador_defensa = 0
@@ -46,7 +45,6 @@ class EfectoDeEstado(InterfazEfectoDeEstado):
 
     def aplicar(self, personaje, escenario=None, gestor_combate=None):
         """Se invoca al aplicar el estado (sin causar daño inmediato de estado)."""
-        self.personaje = personaje
         if self not in personaje.estado:
             personaje.estado.append(self)
 
@@ -110,7 +108,7 @@ class EfectoDeEstado(InterfazEfectoDeEstado):
                 continue
             if c.obstaculo is not None and c.obstaculo.dano > 0:
                 objetivos_peligro.append(c.coordenadas)
-            elif getattr(c, "aviso_caida", False):
+            elif c.aviso_caida:
                 objetivos_peligro.append(c.coordenadas)
             elif (
                 c.coordenadas[0] in (0, escenario.tamano[0] - 1)

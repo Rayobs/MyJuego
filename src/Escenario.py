@@ -14,7 +14,7 @@ class Escenario:
 
         for x in range(tamano[0]):
             for y in range(tamano[1]):
-                c = Casilla((x, y), self)
+                c = Casilla((x, y))
                 self.casillas.append(c)
                 self._mapa_casillas[(x, y)] = c
 

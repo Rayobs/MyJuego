@@ -1,7 +1,6 @@
 class Casilla:
-    def __init__(self, coordenadas, escenario):
+    def __init__(self, coordenadas):
         self.coordenadas = coordenadas
-        self.escenario = escenario
         self.personaje = None
         self.obstaculo = None
 
@@ -18,14 +17,14 @@ class Casilla:
         if self.obstaculo is None:
             return True
         # Las trampas son transitables: al pisarlas hacen daño y se destruyen
-        return getattr(self.obstaculo, "es_trampa", False)
+        return self.obstaculo.es_trampa
 
     def esta_ocupado(self):
         if self.caida:
             return True
         if self.personaje is not None:
             return True
-        if self.obstaculo is not None and not getattr(self.obstaculo, "es_trampa", False):
+        if self.obstaculo is not None and not self.obstaculo.es_trampa:
             return True
         return False
 
@@ -40,7 +39,7 @@ class Casilla:
                 return 9999
             if self.obstaculo is not None:
                 dano = self.obstaculo.aplicar_dano(personaje)
-                if getattr(self.obstaculo, "es_trampa", False):
+                if self.obstaculo.es_trampa:
                     self.obstaculo.destruir()
                 return dano
         return 0

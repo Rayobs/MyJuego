@@ -14,7 +14,6 @@ class FinPartida:
         self.vueltas_completadas = 0
         self.partida_terminada = False
         self.ganador = None  # "victoria", "derrota" o "empate"
-        self.aviso_activo = False
         self.casillas_marcadas_caida = []
 
     def equipo_vivo(self, equipo):
@@ -73,10 +72,10 @@ class FinPartida:
                     if p_caido is not None:
                         muertos_caida.append(p_caido.nombre)
             self.casillas_marcadas_caida = []
-            self.aviso_activo = False
+            ancho_activo, alto_activo = self.escenario.dimensiones_activas()
             mensajes.append(
                 f"¡El anillo exterior se ha derrumbado! "
-                f"(Tablero: {self.escenario.dimensiones_activas()[0]}x{self.escenario.dimensiones_activas()[1]})"
+                f"(Tablero: {ancho_activo}x{alto_activo})"
             )
             if muertos_caida:
                 mensajes.append(
@@ -90,7 +89,6 @@ class FinPartida:
                 for c in siguiente_anillo:
                     c.marcar_aviso_caida()
                 self.casillas_marcadas_caida = siguiente_anillo
-                self.aviso_activo = True
                 mensajes.append(
                     "¡AVISO! Las casillas exteriores marcadas en rojo caerán en la siguiente vuelta."
                 )

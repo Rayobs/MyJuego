@@ -4,7 +4,6 @@ from movimientos import TipoMovimiento
 class GestorCombate:
     """
     Implementa Gestor de Combate del UML:
-      + Asignación de turnos ()
       + Puede actuar ()
       + Personaje activo ()
       + Terminar turno ()
@@ -33,10 +32,6 @@ class GestorCombate:
             self.log_combate.append(msg)
             if len(self.log_combate) > 8:
                 self.log_combate.pop(0)
-
-    def asignacion_de_turnos(self):
-        self.orden_turnos = [p for p in self.orden_turnos if p.esta_vivo()]
-        return self.orden_turnos
 
     def personaje_activo(self):
         if not self.orden_turnos:
@@ -247,7 +242,7 @@ class GestorCombate:
                 ox, oy = objetivo_enemigo.casilla.coordenadas
                 cx, cy = c.coordenadas
                 dist = abs(cx - ox) + abs(cy - oy)
-                penalizacion = 50 if getattr(c, "aviso_caida", False) else 0
+                penalizacion = 50 if c.aviso_caida else 0
                 penalizacion += 20 if (c.obstaculo is not None and c.obstaculo.dano > 0) else 0
                 return dist + penalizacion
 

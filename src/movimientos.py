@@ -57,13 +57,3 @@ class Movimiento:
     @property
     def total_casillas(self) -> int:
         return self.casillas_afectadas[0] * self.casillas_afectadas[1]
-
-    def __str__(self) -> str:
-        filas, cols = self.casillas_afectadas
-        valor_txt = f"Cura: {self.dano}" if self.es_curacion else f"Daño: {self.dano}"
-        diag_txt = " | Diagonal" if self.permite_diagonal else ""
-        return (
-            f"[{self.nombre}] {self.tipo.value} | {valor_txt} | "
-            f"Área: {filas}x{cols} | Energía: {self.coste_energia} | "
-            f"Efecto: {self.efecto.value}{diag_txt}"
-        )
