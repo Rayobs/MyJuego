@@ -97,7 +97,7 @@ class FinPartida:
 
     def pantalla_victoria_perdida(self):
         if self.ganador == "victoria":
-            return "VICTORIA"
+            return "¡VICTORIA!"
         if self.ganador == "derrota":
             return "DERROTA"
         return "EMPATE"
