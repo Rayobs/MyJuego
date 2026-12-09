@@ -105,10 +105,17 @@ class Juego:
         self.fuente_texto = pygame.font.SysFont(None, 26)
         self.fuente_pequena = pygame.font.SysFont(None, 21)
         self.fuente_mini = pygame.font.SysFont(None, 16)
+        self.fuente_titulo_fin = pygame.font.SysFont(
+            None, max(58, int(self.pantalla_alto * 0.085))
+        )
+        self.fuente_escenario_fin = pygame.font.SysFont(
+            None, max(26, int(self.pantalla_alto * 0.042))
+        )
 
         self.caras_personajes = {}
         self.sprites_personajes = {}
         self._cache_caras = {}
+        self._cache_caras_grises = {}
         self._cache_sprites = {}
         self.logo_titulo = None
         self._cargar_recursos_visuales()
@@ -253,6 +260,21 @@ class Juego:
                 )
         return self._cache_caras[clave]
 
+    def _cara_gris_personaje(self, nombre, lado):
+        clave = (nombre, lado)
+        if clave not in self._cache_caras_grises:
+            cara = self._cara_personaje(nombre, lado)
+            if cara is None:
+                self._cache_caras_grises[clave] = None
+            else:
+                gris = pygame.transform.grayscale(cara)
+                gris.fill(
+                    (185, 185, 185, 255),
+                    special_flags=pygame.BLEND_RGBA_MULT,
+                )
+                self._cache_caras_grises[clave] = gris
+        return self._cache_caras_grises[clave]
+
     def _sprite_personaje(self, nombre, ancho_max, alto_max):
         clave = (nombre, ancho_max, alto_max)
         if clave not in self._cache_sprites:
@@ -277,6 +299,13 @@ class Juego:
                 sprite, ancho_max, alto_max
             )
         return self._cache_sprites[clave]
+
+    def _aspecto_sprite_personaje(self, nombre):
+        sprite = self._sprite_personaje(nombre, 512, 512)
+        if sprite is None:
+            return 1.0
+        ancho, alto = sprite.get_size()
+        return ancho / alto if alto else 1.0
 
     def _texto_ajustado(self, texto, fuente, color, ancho_max):
         if fuente.size(texto)[0] <= ancho_max:
@@ -1660,28 +1689,222 @@ class Juego:
         self._dibujar_escenario()
         self._dibujar_panel_derecho_acciones()
 
-    def _dibujar_fin_partida(self):
-        centro_x = self.pantalla_ancho // 2
-        centro_y = self.pantalla_alto // 2
-        titulo_txt, sub_txt = self.fin_partida.pantalla_victoria_perdida()
-
-        color_titulo = (
-            (30, 130, 70)
-            if self.fin_partida.ganador == "victoria"
-            else (180, 45, 45)
+    def _dibujar_sombra_personaje(self, rect):
+        ancho = max(16, int(rect.width * 0.75))
+        alto = max(6, int(rect.height * 0.09))
+        sombra = pygame.Surface((ancho, alto), pygame.SRCALPHA)
+        pygame.draw.ellipse(sombra, (35, 65, 75, 70), sombra.get_rect())
+        self.ventana.blit(
+            sombra,
+            sombra.get_rect(
+                center=(rect.centerx, rect.bottom - max(2, alto // 3))
+            ),
         )
-        titulo = self.fuente_titulo.render(titulo_txt, True, color_titulo)
-        subtitulo = self.fuente_aviso.render(sub_txt, True, (35, 45, 55))
-        resumen = self.fuente_texto.render(
-            f"Vueltas jugadas: {self.fin_partida.vueltas_completadas} | "
+
+    def _dibujar_trio_fin(
+        self,
+        equipo,
+        centro_x,
+        pie_y,
+        alto_lider,
+        alto_lateral,
+        ancho_max,
+    ):
+        personajes = list(equipo.personajes)
+        if not personajes:
+            return
+
+        resto = personajes[1:]
+        aspecto_lider = self._aspecto_sprite_personaje(personajes[0].nombre)
+        aspectos = [
+            self._aspecto_sprite_personaje(personaje.nombre)
+            for personaje in resto
+        ]
+        hueco = max(4, int(alto_lateral * 0.03))
+        ancho_requerido = (
+            alto_lider * aspecto_lider
+            + sum(alto_lateral * aspecto for aspecto in aspectos)
+            + hueco * len(resto)
+        )
+        limite = max(1, ancho_max - 12)
+        if ancho_requerido > limite:
+            factor = limite / ancho_requerido
+            alto_lider = max(1, int(alto_lider * factor))
+            alto_lateral = max(1, int(alto_lateral * factor))
+            hueco = max(4, int(alto_lateral * 0.03))
+
+        sprite_lider = self._sprite_personaje(
+            personajes[0].nombre,
+            max(1, int(alto_lider * aspecto_lider) + 2),
+            alto_lider,
+        )
+        if sprite_lider is None:
+            return
+
+        rect_lider = sprite_lider.get_rect(midbottom=(centro_x, pie_y))
+        borde_izquierdo = rect_lider.left - hueco
+        borde_derecho = rect_lider.right + hueco
+        laterales = []
+
+        for indice, personaje in enumerate(resto):
+            sprite = self._sprite_personaje(
+                personaje.nombre,
+                max(1, int(alto_lateral * aspectos[indice]) + 2),
+                alto_lateral,
+            )
+            if sprite is None:
+                continue
+            if indice % 2 == 0:
+                rect = sprite.get_rect(bottom=pie_y, right=borde_izquierdo)
+                borde_izquierdo = rect.left - hueco
+            else:
+                rect = sprite.get_rect(bottom=pie_y, left=borde_derecho)
+                borde_derecho = rect.right + hueco
+            laterales.append((sprite, rect))
+
+        for _, rect in laterales:
+            self._dibujar_sombra_personaje(rect)
+        self._dibujar_sombra_personaje(rect_lider)
+
+        for sprite, rect in laterales:
+            self.ventana.blit(sprite, rect)
+        self.ventana.blit(sprite_lider, rect_lider)
+
+    def _dibujar_caras_derrotadas(self, equipo, derecha_x, arriba_y, abajo_y):
+        personajes = list(equipo.personajes)
+        if not personajes:
+            return
+
+        cantidad = len(personajes)
+        disponible = max(0, abajo_y - arriba_y)
+        if disponible <= 0:
+            return
+        hueco = max(10, int(self.pantalla_alto * 0.025))
+        lado = min(
+            int(self.pantalla_ancho * 0.085),
+            int(self.pantalla_alto * 0.18),
+            max(32, (disponible - hueco * (cantidad - 1)) // cantidad),
+        )
+        lado = max(32, lado)
+        alto_total = cantidad * lado + (cantidad - 1) * hueco
+        y = arriba_y + max(0, (disponible - alto_total) // 2)
+
+        for personaje in personajes:
+            rect = pygame.Rect(0, 0, lado, lado)
+            rect.right = derecha_x
+            rect.y = y
+
+            pygame.draw.rect(
+                self.ventana, (58, 66, 74), rect, border_radius=12
+            )
+            pygame.draw.rect(
+                self.ventana,
+                (160, 160, 160),
+                rect,
+                width=2,
+                border_radius=12,
+            )
+
+            cara = self._cara_gris_personaje(personaje.nombre, lado - 12)
+            if cara is not None:
+                self.ventana.blit(cara, cara.get_rect(center=rect.center))
+
+            y += lado + hueco
+
+    def _dibujar_fin_partida(self):
+        ancho = self.pantalla_ancho
+        alto = self.pantalla_alto
+        centro_x = ancho // 2
+        pie_y = int(alto * 0.72)
+        escenario_y = pie_y + int(alto * 0.065)
+        ganador = self.fin_partida.ganador
+
+        if ganador == "victoria":
+            color_titulo = (30, 130, 70)
+        elif ganador == "derrota":
+            color_titulo = (180, 45, 45)
+        else:
+            color_titulo = (170, 120, 20)
+
+        titulo = self.fuente_titulo_fin.render(
+            self.fin_partida.pantalla_victoria_perdida(),
+            True,
+            color_titulo,
+        )
+        titulo_rect = titulo.get_rect(
+            center=(centro_x, int(alto * 0.075))
+        )
+        self.ventana.blit(titulo, titulo_rect)
+
+        if ganador == "empate":
+            margen = max(20, int(ancho * 0.03))
+            separacion = max(24, int(ancho * 0.04))
+            centro_izquierdo = (
+                margen + centro_x - separacion // 2
+            ) // 2
+            centro_derecho = (
+                centro_x + separacion // 2 + ancho - margen
+            ) // 2
+            ancho_max_trio = (ancho - 2 * margen - separacion) // 2
+            for equipo, centro in (
+                (self.fin_partida.equipo_jugador, centro_izquierdo),
+                (self.fin_partida.equipo_ia, centro_derecho),
+            ):
+                self._dibujar_trio_fin(
+                    equipo,
+                    centro,
+                    pie_y,
+                    int(alto * 0.34),
+                    int(alto * 0.28),
+                    ancho_max_trio,
+                )
+        else:
+            if ganador == "victoria":
+                equipo_centro = self.fin_partida.equipo_jugador
+                equipo_derecha = self.fin_partida.equipo_ia
+            else:
+                equipo_centro = self.fin_partida.equipo_ia
+                equipo_derecha = self.fin_partida.equipo_jugador
+
+            margen_izquierdo = max(24, int(ancho * 0.03))
+            derecha_x = ancho - max(18, int(ancho * 0.025))
+            ancho_columna = max(64, int(ancho * 0.09))
+            limite_derecho = (
+                derecha_x
+                - ancho_columna
+                - max(10, int(ancho * 0.01))
+            )
+            ancho_max_trio = 2 * max(
+                0,
+                min(
+                    centro_x - margen_izquierdo,
+                    limite_derecho - centro_x,
+                ),
+            )
+            self._dibujar_trio_fin(
+                equipo_centro,
+                centro_x,
+                pie_y,
+                int(alto * 0.42),
+                int(alto * 0.36),
+                ancho_max_trio,
+            )
+
+            arriba_y = titulo_rect.bottom + max(12, int(alto * 0.03))
+            abajo_y = escenario_y - max(18, int(alto * 0.035))
+            self._dibujar_caras_derrotadas(
+                equipo_derecha, derecha_x, arriba_y, abajo_y
+            )
+
+        escenario = self.fuente_escenario_fin.render(
             f"Escenario: {self.escenario.nombre}",
             True,
-            (50, 50, 50),
+            (45, 55, 65),
         )
-
-        self.ventana.blit(titulo, titulo.get_rect(center=(centro_x, centro_y - 80)))
-        self.ventana.blit(subtitulo, subtitulo.get_rect(center=(centro_x, centro_y - 20)))
-        self.ventana.blit(resumen, resumen.get_rect(center=(centro_x, centro_y + 30)))
+        self.ventana.blit(
+            escenario,
+            escenario.get_rect(center=(centro_x, escenario_y)),
+        )
         self.boton_volver_escenarios.render_boton()
 
     def renderizacion(self):

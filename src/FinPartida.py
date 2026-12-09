@@ -97,7 +97,7 @@ class FinPartida:
 
     def pantalla_victoria_perdida(self):
         if self.ganador == "victoria":
-            return "¡VICTORIA!", "Has derrotado a todo el equipo rival."
+            return "VICTORIA"
         if self.ganador == "derrota":
-            return "DERROTA", "Todos tus personajes han caído."
-        return "EMPATE", "Ambos equipos han quedado fuera de combate."
+            return "DERROTA"
+        return "EMPATE"
