@@ -37,6 +37,15 @@ COLORES_OBSTACULO = {
 }
 
 DIR_RECURSOS = Path(__file__).resolve().parent / "recursos"
+DIR_FONDOS = DIR_RECURSOS / "fotos de fondo"
+
+FONDOS_ESCENARIO = {
+    "Callejón de South Street": "back_alley_background.jpeg",
+    "Plaza Central": "plaza_background.jpeg",
+    "Alcantarillas": "alcantarilla_background.jpeg",
+    "Muelle": "muelle_background.jpeg",
+    "Rascacielos": "rascacielos_background.jpeg",
+}
 
 ARCHIVOS_PERSONAJE = {
     "Dragón": ("dragon.png", "dragon_f.png"),
@@ -117,6 +126,7 @@ class Juego:
         self._cache_caras = {}
         self._cache_caras_grises = {}
         self._cache_sprites = {}
+        self._cache_fondos = {}
         self.logo_titulo = None
         self._cargar_recursos_visuales()
 
@@ -212,6 +222,93 @@ class Juego:
         return pygame.transform.smoothscale(
             superficie, (nuevo_ancho, nuevo_alto)
         )
+
+    def _escalar_rellenando(self, superficie, ancho, alto):
+        ancho_original, alto_original = superficie.get_size()
+        if (
+            ancho_original <= 0
+            or alto_original <= 0
+            or ancho <= 0
+            or alto <= 0
+        ):
+            return superficie
+
+        factor = max(ancho / ancho_original, alto / alto_original)
+        nuevo_ancho = max(ancho, int(round(ancho_original * factor)))
+        nuevo_alto = max(alto, int(round(alto_original * factor)))
+        escalada = pygame.transform.smoothscale(
+            superficie, (nuevo_ancho, nuevo_alto)
+        )
+        x = (nuevo_ancho - ancho) // 2
+        y = (nuevo_alto - alto) // 2
+        return escalada.subsurface((x, y, ancho, alto)).copy()
+
+    def _fondo_escenario(self, nombre, ancho, alto):
+        archivo = FONDOS_ESCENARIO.get(nombre)
+        if archivo is None:
+            return None
+
+        clave = (archivo, ancho, alto)
+        if clave not in self._cache_fondos:
+            imagen = self._cargar_imagen(DIR_FONDOS / archivo)
+            if imagen is None:
+                self._cache_fondos[clave] = None
+            else:
+                imagen = imagen.convert()
+                self._cache_fondos[clave] = self._escalar_rellenando(
+                    imagen, ancho, alto
+                )
+        return self._cache_fondos[clave]
+
+    def _blit_redondeado(self, superficie, rect, radio, superior_recta=False):
+        recorte = pygame.Surface(rect.size, pygame.SRCALPHA)
+        recorte.blit(superficie, (0, 0))
+
+        mascara = pygame.Surface(rect.size, pygame.SRCALPHA)
+        pygame.draw.rect(
+            mascara,
+            (255, 255, 255, 255),
+            mascara.get_rect(),
+            border_radius=radio,
+        )
+        if superior_recta:
+            pygame.draw.rect(
+                mascara, (255, 255, 255, 255), (0, 0, rect.width, radio)
+            )
+        recorte.blit(mascara, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+        self.ventana.blit(recorte, rect)
+
+    def _dibujar_franja_superior(self, rect, color, radio):
+        pygame.draw.rect(self.ventana, color, rect, border_radius=radio)
+        pygame.draw.rect(
+            self.ventana,
+            color,
+            (rect.x, rect.bottom - radio, rect.width, radio),
+        )
+
+    def _dibujar_panel_claro(self, rect):
+        panel = pygame.Surface(rect.size, pygame.SRCALPHA)
+        pygame.draw.rect(
+            panel, (250, 250, 245, 210), panel.get_rect(), border_radius=14
+        )
+        pygame.draw.rect(
+            panel,
+            (255, 255, 255, 120),
+            panel.get_rect(),
+            width=1,
+            border_radius=14,
+        )
+        self.ventana.blit(panel, rect)
+
+    def _dibujar_cabecera(self, titulo, info):
+        centro_x = self.pantalla_ancho // 2
+        rect_titulo = titulo.get_rect(center=(centro_x, 28))
+        rect_info = info.get_rect(center=(centro_x, 62))
+        fondo = rect_titulo.union(rect_info).inflate(40, 20)
+        fondo.clamp_ip(self.ventana.get_rect().inflate(-16, -8))
+        self._dibujar_panel_claro(fondo)
+        self.ventana.blit(titulo, rect_titulo)
+        self.ventana.blit(info, rect_info)
 
     def _cargar_recursos_visuales(self):
         for nombre, (_, archivo_cara) in ARCHIVOS_PERSONAJE.items():
@@ -817,6 +914,41 @@ class Juego:
                 color_borde = (90, 100, 90)
 
             pygame.draw.rect(self.ventana, color_fondo, rect, border_radius=10)
+
+            alto_franja = self.fuente_pequena.get_height() + 18
+            franja = pygame.Rect(rect.x, rect.y, rect.width, alto_franja)
+            area_foto = pygame.Rect(
+                rect.x,
+                rect.y + alto_franja,
+                rect.width,
+                rect.height - alto_franja,
+            )
+            foto = self._fondo_escenario(
+                datos["nombre"], area_foto.width, area_foto.height
+            )
+            if foto is not None:
+                self._blit_redondeado(
+                    foto, area_foto, 10, superior_recta=True
+                )
+            else:
+                pygame.draw.rect(self.ventana, (205, 212, 200), area_foto)
+
+            self._dibujar_franja_superior(franja, (255, 255, 255), 10)
+
+            nombre = self.fuente_pequena.render(
+                datos["nombre_corto"], True, (25, 45, 65)
+            )
+            self.ventana.blit(nombre, nombre.get_rect(center=franja.center))
+
+            preview = self.escenarios_preview[indice]
+            mini_rect = pygame.Rect(
+                rect.x + 12,
+                franja.bottom + 6,
+                rect.width - 24,
+                rect.height - alto_franja - 18,
+            )
+            self._dibujar_miniatura(mini_rect, preview)
+
             pygame.draw.rect(
                 self.ventana,
                 color_borde,
@@ -824,30 +956,6 @@ class Juego:
                 width=4 if seleccionado else (3 if resaltado else 1),
                 border_radius=10,
             )
-
-            nombre = self.fuente_pequena.render(datos["nombre_corto"], True, (25, 45, 65))
-            self.ventana.blit(nombre, nombre.get_rect(center=(rect.centerx, rect.y + 20)))
-
-            tamano = self.fuente_mini.render(
-                f"{datos['tamano'][0]} x {datos['tamano'][1]}", True, (60, 60, 60)
-            )
-            self.ventana.blit(tamano, tamano.get_rect(center=(rect.centerx, rect.y + 45)))
-
-            preview = self.escenarios_preview[indice]
-            celdas_obstaculo = len(preview.posicion_obstaculos())
-            info1 = self.fuente_mini.render(
-                f"{len(preview.obstaculos)} obstáculos", True, (60, 60, 60)
-            )
-            info2 = self.fuente_mini.render(
-                f"{celdas_obstaculo} casillas", True, (60, 60, 60)
-            )
-            self.ventana.blit(info1, info1.get_rect(center=(rect.centerx, rect.y + 65)))
-            self.ventana.blit(info2, info2.get_rect(center=(rect.centerx, rect.y + 83)))
-
-            mini_rect = pygame.Rect(
-                rect.x + 12, rect.y + 100, rect.width - 24, rect.height - 115
-            )
-            self._dibujar_miniatura(mini_rect, preview)
 
         aviso = self.fuente_pequena.render(
             "Haz clic en un escenario para continuar  |  ESC: volver al inicio",
@@ -1651,7 +1759,6 @@ class Juego:
             self.boton_pasar_ataque.render_boton()
 
     def _dibujar_colocacion(self):
-        centro_x = self.pantalla_ancho // 2
         titulo = self.fuente_aviso.render(
             f"FASE DE DESPLIEGUE - {self.escenario.nombre} (ESC: escenarios)",
             True,
@@ -1660,12 +1767,10 @@ class Juego:
         subtitulo = self.fuente_texto.render(
             self.mensaje, True, (30, 80, 45)
         )
-        self.ventana.blit(titulo, titulo.get_rect(center=(centro_x, 28)))
-        self.ventana.blit(subtitulo, subtitulo.get_rect(center=(centro_x, 62)))
+        self._dibujar_cabecera(titulo, subtitulo)
         self._dibujar_escenario()
 
     def _dibujar_jugando(self):
-        centro_x = self.pantalla_ancho // 2
         activo = self.gestor_combate.personaje_activo()
         turno_str = (
             f"Turno de {activo.nombre} ({activo.equipo.nombre})"
@@ -1682,8 +1787,7 @@ class Juego:
             True,
             (30, 30, 30),
         )
-        self.ventana.blit(titulo, titulo.get_rect(center=(centro_x, 28)))
-        self.ventana.blit(info, info.get_rect(center=(centro_x, 62)))
+        self._dibujar_cabecera(titulo, info)
 
         self._dibujar_panel_izquierdo_turnos()
         self._dibujar_escenario()
@@ -1834,6 +1938,7 @@ class Juego:
         titulo_rect = titulo.get_rect(
             center=(centro_x, int(alto * 0.075))
         )
+        self._dibujar_panel_claro(titulo_rect.inflate(56, 24))
         self.ventana.blit(titulo, titulo_rect)
 
         if ganador == "empate":
@@ -1901,14 +2006,27 @@ class Juego:
             True,
             (45, 55, 65),
         )
-        self.ventana.blit(
-            escenario,
-            escenario.get_rect(center=(centro_x, escenario_y)),
-        )
+        escenario_rect = escenario.get_rect(center=(centro_x, escenario_y))
+        self._dibujar_panel_claro(escenario_rect.inflate(48, 20))
+        self.ventana.blit(escenario, escenario_rect)
         self.boton_volver_escenarios.render_boton()
 
     def renderizacion(self):
-        self.ventana.fill((150, 220, 230))
+        fondo = None
+        if (
+            self.estado in ("colocacion", "jugando", "fin_partida")
+            and self.escenario is not None
+        ):
+            fondo = self._fondo_escenario(
+                self.escenario.nombre,
+                self.pantalla_ancho,
+                self.pantalla_alto,
+            )
+
+        if fondo is None:
+            self.ventana.fill((150, 220, 230))
+        else:
+            self.ventana.blit(fondo, (0, 0))
 
         if self.estado == "inicio":
             self._dibujar_inicio()
