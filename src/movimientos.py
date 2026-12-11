@@ -25,6 +25,21 @@ class Efecto(Enum):
     GAY = "gay"
     CACHONDO = "cachondo"
 
+    @property
+    def es_negativo(self) -> bool:
+        return self in {
+            Efecto.COMBUSTION_ESPONTANEA,
+            Efecto.TIMIDO,
+            Efecto.ENANISMO,
+            Efecto.NARCOLEPSIA,
+            Efecto.IGNORADO_SOCIALMENTE,
+            Efecto.EPILEPSICO,
+            Efecto.DEPRIMIDO,
+            Efecto.ANTISOCIAL,
+            Efecto.SUICIDA,
+            Efecto.CACHONDO,
+        }
+
 
 @dataclass
 class Movimiento:
@@ -57,3 +72,32 @@ class Movimiento:
     @property
     def total_casillas(self) -> int:
         return self.casillas_afectadas[0] * self.casillas_afectadas[1]
+
+    @property
+    def es_area(self) -> bool:
+        return self.total_casillas > 1
+
+    @property
+    def es_multiple(self) -> bool:
+        palabras_multiples = (
+            "lluvia",
+            "rafaga",
+            "ráfaga",
+            "descarga",
+            "salva",
+            "enjambre",
+            "andana",
+            "tormenta",
+            "multidisparo",
+            "varios",
+            "muchos",
+        )
+        nombre_limpio = self.nombre.lower()
+        return any(palabra in nombre_limpio for palabra in palabras_multiples)
+
+    def es_ataque_sin_dano_con_estado(self) -> bool:
+        return (
+            not self.es_curacion
+            and self.dano <= 0
+            and self.efecto != Efecto.NINGUNO
+        )

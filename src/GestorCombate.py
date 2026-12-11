@@ -27,6 +27,10 @@ class GestorCombate:
         self.ataque_bloqueado_turno = False
         self.log_combate = []
 
+        # Callbacks opcionales para animaciones visuales en la interfaz
+        self.on_movimiento = None
+        self.on_ataque = None
+
     def registrar_mensaje(self, msg):
         if msg:
             self.log_combate.append(msg)
@@ -102,7 +106,12 @@ class GestorCombate:
         if casilla_destino not in alcanzables:
             return False, "Casilla fuera de tu rango de movimiento."
 
+        origen = activo.casilla
         dano_pisada = activo.moverse(casilla_destino, self.escenario)
+
+        if callable(self.on_movimiento) and origen is not None:
+            self.on_movimiento(activo, origen, casilla_destino)
+
         if dano_pisada > 0:
             self.registrar_mensaje(
                 f"{activo.nombre} pisa un obstáculo/trampa y recibe {dano_pisada} de daño."
@@ -129,9 +138,20 @@ class GestorCombate:
         if activo is None or self.fase_turno != "elegir_ataque":
             return False, "No puedes cancelar el movimiento ahora."
 
-        if self.casilla_origen_turno is not None and activo.casilla is not self.casilla_origen_turno:
-            if self.casilla_origen_turno.esta_activa() and self.casilla_origen_turno.personaje is None:
-                self.escenario.mover_personaje_a_casilla(activo, self.casilla_origen_turno)
+        if (
+            self.casilla_origen_turno is not None
+            and activo.casilla is not self.casilla_origen_turno
+        ):
+            if (
+                self.casilla_origen_turno.esta_activa()
+                and self.casilla_origen_turno.personaje is None
+            ):
+                origen_previo = activo.casilla
+                self.escenario.mover_personaje_a_casilla(
+                    activo, self.casilla_origen_turno
+                )
+                if callable(self.on_movimiento) and origen_previo is not None:
+                    self.on_movimiento(activo, origen_previo, self.casilla_origen_turno)
 
         self.fase_turno = "mover"
         return True, "Movimiento cancelado. Elige otra casilla."
@@ -141,12 +161,16 @@ class GestorCombate:
         if activo is None or self.fase_turno != "elegir_ataque":
             return False, "Primero debes confirmar tu posición de movimiento."
 
+        casilla_atacante = activo.casilla
         resultado = activo.atacar(movimiento, casilla_objetivo, self.escenario)
         for msg in resultado["mensajes"]:
             self.registrar_mensaje(msg)
 
         if not resultado["exito"]:
             return False, resultado["mensajes"][0]
+
+        if callable(self.on_ataque):
+            self.on_ataque(activo, movimiento, casilla_atacante, casilla_objetivo, resultado)
 
         self.terminar_turno()
         return True, "Ataque ejecutado."

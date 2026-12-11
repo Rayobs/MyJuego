@@ -5,6 +5,27 @@ import random
 from movimientos import Efecto
 
 
+EFECTOS_SUBIDA_ESTADISTICAS = {
+    Efecto.INVENCIBLE,
+}
+
+EFECTOS_BAJADA_ESTADISTICAS = {
+    Efecto.ENANISMO,
+}
+
+EFECTOS_NEGATIVOS = {
+    Efecto.COMBUSTION_ESPONTANEA,
+    Efecto.TIMIDO,
+    Efecto.ENANISMO,
+    Efecto.NARCOLEPSIA,
+    Efecto.EPILEPSICO,
+    Efecto.DEPRIMIDO,
+    Efecto.ANTISOCIAL,
+    Efecto.SUICIDA,
+    Efecto.CACHONDO,
+}
+
+
 class InterfazEfectoDeEstado(ABC):
     """Interfaz <<Interfaz>> Efecto de Estado del UML."""
 
@@ -42,6 +63,18 @@ class EfectoDeEstado(InterfazEfectoDeEstado):
     @property
     def nombre(self):
         return self.tipo.value
+
+    @property
+    def sube_estadisticas(self):
+        return self.tipo in EFECTOS_SUBIDA_ESTADISTICAS
+
+    @property
+    def baja_estadisticas(self):
+        return self.tipo in EFECTOS_BAJADA_ESTADISTICAS
+
+    @property
+    def es_negativo(self):
+        return self.tipo in EFECTOS_NEGATIVOS or self.baja_estadisticas
 
     def aplicar(self, personaje, escenario=None, gestor_combate=None):
         """Se invoca al aplicar el estado (sin causar daño inmediato de estado)."""

@@ -32,6 +32,8 @@ class Personaje:
         self.equipo = None
         self.casilla = None
         self.buff_defensa = 0
+        self.buff_ataque = 0
+        self.buff_velocidad = 0
         self.factor_tamano = 1.0
         self.invisible = False
 
@@ -48,10 +50,16 @@ class Personaje:
         return None
 
     def velocidad_actual(self):
-        vel = self.p_velocidad
+        vel = max(0, self.p_velocidad + self.buff_velocidad)
         if self.tiene_efecto(Efecto.ENANISMO):
             vel = max(1, vel // 2)
         return vel
+
+    def ataque_actual(self):
+        return max(0, self.p_ataque + self.buff_ataque)
+
+    def defensa_actual(self):
+        return max(0, self.p_defensa + self.buff_defensa)
 
     def regenerar_energia(self, cantidad=25):
         self.p_energia = min(self.p_energia_max, self.p_energia + cantidad)

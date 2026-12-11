@@ -84,11 +84,13 @@ class SistemaAtaque:
     @classmethod
     def ejecutar_ataque(cls, atacante, movimiento, casilla_objetivo, escenario):
         mensajes = []
+        eventos_visuales = []
 
         if atacante.p_energia < movimiento.coste_energia:
             return {
                 "exito": False,
                 "mensajes": [f"{atacante.nombre} no tiene energía suficiente para {movimiento.nombre}."],
+                "eventos_visuales": [],
             }
 
         casillas_validas = atacante.casillas_en_rango_ataque(escenario, movimiento)
@@ -96,6 +98,7 @@ class SistemaAtaque:
             return {
                 "exito": False,
                 "mensajes": ["El objetivo está fuera de rango."],
+                "eventos_visuales": [],
             }
 
         atacante.p_energia -= movimiento.coste_energia
@@ -136,11 +139,34 @@ class SistemaAtaque:
             if movimiento.es_curacion:
                 curado = objetivo.curar(movimiento.dano)
                 mensajes.append(f"{objetivo.nombre} recupera {curado} PS.")
+                eventos_visuales.append({
+                    "tipo": "curacion",
+                    "coord": casilla.coordenadas,
+                    "objetivo": objetivo,
+                })
                 efecto_creado = cls.aplicar_efecto(atacante, objetivo, movimiento)
                 if efecto_creado is not None:
                     mensajes.append(
                         f"{objetivo.nombre} recibe el estado: {efecto_creado.nombre}."
                     )
+                    if efecto_creado.sube_estadisticas:
+                        eventos_visuales.append({
+                            "tipo": "subida_estadisticas",
+                            "coord": casilla.coordenadas,
+                            "objetivo": objetivo,
+                        })
+                    elif efecto_creado.baja_estadisticas:
+                        eventos_visuales.append({
+                            "tipo": "bajada_estadisticas",
+                            "coord": casilla.coordenadas,
+                            "objetivo": objetivo,
+                        })
+                    if movimiento.es_ataque_sin_dano_con_estado() and efecto_creado.es_negativo:
+                        eventos_visuales.append({
+                            "tipo": "misil_bajada",
+                            "coord": casilla.coordenadas,
+                            "objetivo": objetivo,
+                        })
                 continue
 
             # Soporte
@@ -150,6 +176,24 @@ class SistemaAtaque:
                     mensajes.append(
                         f"{objetivo.nombre} recibe el estado: {efecto_creado.nombre}."
                     )
+                    if efecto_creado.sube_estadisticas:
+                        eventos_visuales.append({
+                            "tipo": "subida_estadisticas",
+                            "coord": casilla.coordenadas,
+                            "objetivo": objetivo,
+                        })
+                    elif efecto_creado.baja_estadisticas:
+                        eventos_visuales.append({
+                            "tipo": "bajada_estadisticas",
+                            "coord": casilla.coordenadas,
+                            "objetivo": objetivo,
+                        })
+                    if movimiento.es_ataque_sin_dano_con_estado() and efecto_creado.es_negativo:
+                        eventos_visuales.append({
+                            "tipo": "misil_bajada",
+                            "coord": casilla.coordenadas,
+                            "objetivo": objetivo,
+                        })
                 continue
 
             # Ataque ofensivo
@@ -193,8 +237,27 @@ class SistemaAtaque:
                     mensajes.append(
                         f"{objetivo.nombre} ahora sufre: {efecto_creado.nombre}."
                     )
+                    if efecto_creado.sube_estadisticas:
+                        eventos_visuales.append({
+                            "tipo": "subida_estadisticas",
+                            "coord": casilla.coordenadas,
+                            "objetivo": objetivo,
+                        })
+                    elif efecto_creado.baja_estadisticas:
+                        eventos_visuales.append({
+                            "tipo": "bajada_estadisticas",
+                            "coord": casilla.coordenadas,
+                            "objetivo": objetivo,
+                        })
+                    if movimiento.es_ataque_sin_dano_con_estado() and efecto_creado.es_negativo:
+                        eventos_visuales.append({
+                            "tipo": "misil_bajada",
+                            "coord": casilla.coordenadas,
+                            "objetivo": objetivo,
+                        })
 
         return {
             "exito": True,
             "mensajes": mensajes,
+            "eventos_visuales": eventos_visuales,
         }
